@@ -1,0 +1,50 @@
+# Python 虚拟环境（本地生成）
+.venv/
+venv/
+env/
+
+# Python 缓存与构建产物
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.ipynb_checkpoints/
+*.egg-info/
+build/
+dist/
+
+# 上游 MiniMind 仓库：第三方独立 git 仓库，按 README 固定提交另行克隆
+minimind/
+
+# 下载的模型权重：体积大，可按 README 通过 ModelScope 重新下载
+minimind-3/
+*.pth
+*.safetensors
+*.gguf
+*.onnx
+*.bin
+
+# 训练输出与实验产物
+out/
+checkpoints/
+runs/
+wandb/
+sweep/
+
+# 临时文件与日志
+*.log
+*.tmp
+*.bak
+
+# 本地密钥（示例文件可保留）
+.env
+.env.*
+!.env.example
+
+# 操作系统与编辑器本地文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/

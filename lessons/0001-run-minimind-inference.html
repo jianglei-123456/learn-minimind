@@ -1,0 +1,409 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>第 1 课 · 让 MiniMind 开口说话</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="../reference/course-map.html">课程地图</a>
+      <a href="../reference/glossary.html">术语表</a>
+      <a href="./0001-run-minimind-inference.html">第 1 课</a>
+    </nav>
+  </header>
+
+  <header class="hero">
+    <p class="eyebrow">Lesson 01 · Stage 0 · 先跑通，再补原理</p>
+    <h1>让 MiniMind 开口说话</h1>
+    <div class="hero-rule"></div>
+    <p class="subtitle">跑通一次推理，并看清模型在每一步到底做了什么：文本怎样变成 token，token 怎样变成 6400 个分数，分数又怎样变成一个接一个的词。</p>
+    <div class="chips">
+      <span class="chip accent">主线 L01</span>
+      <span class="chip">前置：会一点 Python 即可</span>
+      <span class="chip">本课不要求数学推导</span>
+      <span class="chip gold">卡住可插入 P01 / P03</span>
+      <span class="chip">代码：eval_llm.py · model_minimind.py</span>
+    </div>
+  </header>
+
+  <div class="note insight">
+    <span class="label">这一课的产出</span>
+    <p>你会先在 CPU 上让 MiniMind-3 回答一个问题，再运行一个短小的追踪脚本，把「一次生成」拆成可观察的几步。结束时，你应该能不看笔记说出：<strong>模型只做一件事——根据当前 token 序列，给“下一个 token”打分；然后把选中的 token 拼回去，再来一次。</strong></p>
+  </div>
+
+  <nav class="toc" aria-label="本课目录">
+    <p class="toc-title">本课路线</p>
+    <ol>
+      <li><a href="#run">先让它开口：跑通第一次生成</a></li>
+      <li><a href="#loop">用 30 秒建立全景：生成是一个循环</a></li>
+      <li><a href="#trace">动手追踪：一次 forward 算了什么</a></li>
+      <li><a href="#numbers">把数字对上号：形状与模型名片</a></li>
+      <li><a href="#experiments">自己改一改：两个小实验</a></li>
+      <li><a href="#quiz">检索小测：检查是否真的懂了</a></li>
+      <li><a href="#recall">离堂回忆、主源与下一步</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="run"><span class="h-num">01</span>先让它开口：跑通第一次生成</h2>
+  <p>工作区已经准备好了虚拟环境和模型：</p>
+  <ul>
+    <li><code>.venv/</code>：Python 3.11 + PyTorch（CPU 版）+ Transformers，足够跑通本课。</li>
+    <li><code>minimind-3/</code>：从 ModelScope 下载好的 MiniMind-3（Transformers 格式），约 128 MB。</li>
+    <li><code>minimind/</code>：MiniMind 仓库源码，我们固定使用提交 <code>6c774d8</code>（2026-12-17）。</li>
+  </ul>
+
+  <p>打开 PowerShell，进入 <code>minimind/</code> 目录，运行仓库自带的推理脚本：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 从工作区根目录开始</span><span>minimind/eval_llm.py</span></div>
+<pre><code><span class="cmd-prompt">cd</span> minimind
+<span class="cmd-prompt">..\.venv\Scripts\python.exe</span> eval_llm.py --load_from ../minimind-3 --device cpu --max_new_tokens 64</code></pre>
+  </div>
+
+  <p>出现菜单后，输入 <code>1</code> 进入手动输入，然后输入你的第一个问题；想看自动跑 8 个固定问题就输入 <code>0</code>：</p>
+  <div class="output"><span class="out-label">终端交互（示意）</span>[0] 自动测试
+[1] 手动输入
+1
+💬: 用一句话解释什么是大语言模型。
+🧠: 大语言模型是一种能够理解和生成人类语言的人工智能模型。
+[Speed]: 35.42 tokens/s</div>
+
+  <p>在写这份课的环境里（纯 CPU），实际速度大约 <strong>25–36 tokens/s</strong>，你机器上的数字会不同。看到回答后先注意三件事：</p>
+  <ol>
+    <li>回答看起来一次出现，其实模型是<strong>一个 token 一个 token</strong> 生成的。</li>
+    <li><code>[Speed]</code> 是「新生成的 token 数 ÷ 用时」，不是字符数。</li>
+    <li>回答停住，不一定是你限制了长度，也可能是模型输出了结束标记 <code>&lt;|im_end|&gt;</code>。</li>
+  </ol>
+
+  <div class="note source">
+    <span class="label">环境丢了怎么办</span>
+    <p>如果 <code>.venv</code> 或 <code>minimind-3</code> 不在了：在工作区根目录运行 <code>python -m venv .venv</code>，安装 <code>torch==2.6.0</code>（CPU 版）、<code>transformers==4.57.6</code>、<code>numpy==1.26.4</code>、<code>pyarrow==17.0.0</code>（钉住，否则会和 NumPy 1.26 冲突）；再用 <code>.venv\Scripts\modelscope.exe download --model gongjy/minimind-3 --local_dir .\minimind-3</code> 下载模型。这些细节记录在 <code>NOTES.md</code> 里。</p>
+  </div>
+
+  <h2 id="loop"><span class="h-num">02</span>用 30 秒建立全景：生成是一个循环</h2>
+  <p>把刚才发生的事压成一张图，就是下面这样。现在不需要懂每个方框里的数学，只要先记住<strong>它们按什么顺序连起来</strong>。</p>
+
+  <div class="flow" role="img" aria-label="MiniMind 自回归生成流程：消息经对话模板变成文本，分词成 token id，经模型得到 logits，softmax 得到概率，选出一个 token，再拼回输入循环。">
+    <div class="flow-step">
+      <span class="fs-k">1 · 输入</span>
+      <strong>消息列表</strong>
+      <span class="fs-d">user / assistant / system…</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">2 · 对话模板</span>
+      <strong>拼成字符串</strong>
+      <span class="fs-d">加上 &lt;|im_start|&gt; 等标记</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">3 · Tokenizer</span>
+      <strong>token 编号</strong>
+      <span class="fs-d">文本 → 一串整数</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step hot">
+      <span class="fs-k">4 · MiniMind</span>
+      <strong>前向计算</strong>
+      <span class="fs-d">embedding → 8 层 Block → lm_head</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">5 · 打分</span>
+      <strong>6400 个 logits</strong>
+      <span class="fs-d">词表里每个 token 一个原始分</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">6 · 变概率</span>
+      <strong>softmax</strong>
+      <span class="fs-d">分数 → 概率分布</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">7 · 选一个</span>
+      <strong>贪心或采样</strong>
+      <span class="fs-d">得到下一个 token</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step end">
+      <span class="fs-k">8 · 拼回</span>
+      <strong>回到第 4 步</strong>
+      <span class="fs-d">直到生成结束标记或达到长度上限</span>
+    </div>
+  </div>
+
+  <p>这就是<a href="../reference/glossary.html#autoregressive">自回归生成（autoregressive generation）</a>：<strong>预测下一个 token → 拼到输入末尾 → 再预测下一个</strong>。模型没有在「一次性写完整段话」，也没有从数据库里「取出」答案；它每一步只做一件事：<em>给词表里的 6400 个候选 token 打分，然后选一个。</em></p>
+
+  <div class="note insight">
+    <span class="label">先记住这一句</span>
+    <p>训练时，模型优化的就是「看到前文，预测下一个 token」；推理时，我们只是反复使用训练好的权重。第 8 课你会亲手用一条样本更新这些权重；今天先只看权重怎么被使用。</p>
+  </div>
+
+  <h2 id="trace"><span class="h-num">03</span>动手追踪：一次 forward 算了什么</h2>
+  <p>仓库里的 <code>eval_llm.py</code> 把很多细节藏在了 <code>model.generate(...)</code> 里。为了看见中间过程，我写了一个追踪脚本 <code>labs/lesson01_trace.py</code>。在<strong>工作区根目录</strong>运行：</p>
+
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>labs/lesson01_trace.py</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\lesson01_trace.py</code></pre>
+  </div>
+
+  <p>你会看到类似下面的输出（不同机器/随机种子可能略有差异）：</p>
+  <div class="output"><span class="out-label">实测输出 · 节选</span>model: Qwen3ForCausalLM | params: 63.91M | device: cpu | dtype: torch.float32
+
+&lt;|im_start|&gt;user
+用一句话解释什么是大语言模型。&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+
+token count: 27  |  input_ids shape: (1, 27)
+1:'&lt;|im_start|&gt;'  832:'us'  311:'er'  234:'\n'  368:'用'  349:'一'  4803:'句话'  ...  25:'&lt;think&gt;'  234:'\n'  234:'\n'  26:'&lt;/think&gt;'  234:'\n'  234:'\n'
+
+logits shape: (1, 27, 6400)  = (batch, positions, vocab_size)
+We only use the LAST position: logits[0, -1], a vector of 6400 raw scores.
+
+Top-5 candidates for the next token (softmax over those 6400 scores):
+rank token id  piece              probability   raw logit
+1    565       '大'                    92.47%      16.190
+2    463       '我'                     1.13%      11.787
+3    25        '&lt;think&gt;'             0.92%      11.582
+4    368       '用'                     0.58%      11.111
+5    38        '#'                     0.21%      10.113
+
+KV cache for layer 0: key shape (1, 4, 27, 96) = (batch, kv_heads, positions, head_dim)
+...
+greedy next token:  565 -&gt; '大'
+sampled next token: 565 -&gt; '大'  (temperature=0.85, top_k=50, top_p=0.95, seed=42)
+...
+大语言模型是一种深度学习模型，它通过大量的数据训练来学习如何理解和生成人类语言。
+generated 21 new tokens in 0.68s  (30.7 tokens/s)
+stopped because the model emitted the end-of-turn token &lt;|im_end|&gt;</div>
+
+  <p>现在把输出拆开看。下面四段，正好对应第 2 节流程图里的四站。</p>
+
+  <h3>3.1 对话模板：先把消息拼成模型见过的格式</h3>
+  <p>你传进去的是一条消息 <code>{"role": "user", "content": "用一句话解释什么是大语言模型。"}</code>。Tokenizer 不直接读 Python 字典，它读的是<a href="../reference/glossary.html#chat-template">对话模板（chat template）</a>拼出来的字符串：</p>
+  <div class="output"><span class="out-label">&lt;|im_start|&gt; 是特殊 token，用来划清每条消息的边界</span>&lt;|im_start|&gt;user
+用一句话解释什么是大语言模型。&lt;|im_end|&gt;
+<|im_start|>assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+</div>
+  <p>这里有几个关键点：</p>
+  <ul>
+    <li><code>&lt;|im_start|&gt;</code>、<code>&lt;|im_end|&gt;</code> 是<a href="../reference/glossary.html#special-token">特殊 token</a>。模型在 SFT 阶段见过大量这种格式，所以看到 <code>&lt;|im_start|&gt;assistant</code> 就知道「轮到我回答了」。</li>
+    <li><code>&lt;think&gt;</code> 和 <code>&lt;/think&gt;</code> 是自适应思考的开关位置。这里 <code>open_thinking=False</code>，所以模板预先放进了一个空的思考块，模型通常就直接回答；第 2 课和第 9 课会再展开。</li>
+    <li>模板末尾是 <code>&lt;|im_start|&gt;assistant</code> 加思考块，所以「下一个 token」就是回答的第一个 token。</li>
+  </ul>
+
+  <h3>3.2 Tokenizer：字符串变成一串整数</h3>
+  <p><a href="../reference/glossary.html#tokenizer">Tokenizer（分词器）</a>把字符串切成 27 个 <a href="../reference/glossary.html#token">token</a>，每个 token 对应<a href="../reference/glossary.html#vocabulary">词表</a>里的一个整数编号：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>文本片段</th><th>token 编号</th><th>你可能以为</th></tr></thead>
+      <tbody>
+        <tr><td><code>user</code></td><td class="num">832 + 311（<code>us</code> + <code>er</code>）</td><td>一个单词 = 一个 token</td></tr>
+        <tr><td><code>用</code></td><td class="num">368</td><td>一个汉字不一定被合并</td></tr>
+        <tr><td><code>一句话</code></td><td class="num">4803</td><td>它被合并成一个 token</td></tr>
+        <tr><td><code>&lt;|im_start|&gt;</code></td><td class="num">1</td><td>普通字符拼出来的</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>这解释了为什么 <code>input_ids</code> 的形状是 <code>(1, 27)</code>：第一维是 batch（你只问了 1 个问题），第二维是 token 位置数（27 个）。<strong>神经网络从这里开始只认整数编号，不认字符。</strong></p>
+
+  <h3>3.3 一次 forward：27 个位置，每个位置都吐出 6400 个分数</h3>
+  <p>模型做的第一件事，是把每个整数编号换成 768 维的<a href="../reference/glossary.html#embedding">词嵌入（embedding）</a>向量；然后送入 8 层 <code>MiniMindBlock</code>，每层都让 token 之间交换信息并更新表示；最后经过一个线性层 <code>lm_head</code>，把 768 维映射到 6400 维。</p>
+  <p>所以 <code>logits.shape</code> 是 <code>(1, 27, 6400)</code>：<strong>每个位置</strong>都有一个 6400 维的<a href="../reference/glossary.html#logits">logits</a> 向量。但你只需要<strong>最后一个位置</strong>的那一个 <code>logits[0, -1]</code>，因为它对应「看完整个提示后，下一个 token 是谁」。</p>
+  <p>这 6400 个原始分数经过 <a href="../reference/glossary.html#softmax">softmax</a>，才变成加起来为 1 的概率。在这个例子里：</p>
+  <ul>
+    <li><code>大</code>（id 565）的原始分是 <code>16.190</code>，softmax 后概率 <strong>92.47%</strong>；</li>
+    <li><code>我</code>（id 463）的原始分是 <code>11.787</code>，概率只有 <strong>1.13%</strong>；</li>
+    <li><code>&lt;think&gt;</code>（id 25）也有 <strong>0.92%</strong>。概率小不代表不可能，只是这次不太会被选中。</li>
+  </ul>
+
+  <div class="note warn">
+    <span class="label">别混：logits 不是概率</span>
+    <p><code>16.190</code> 不是「16%」，也不能直接拿来和 1 比较；它只是 softmax 之前的分数。另一个常见混淆是：<strong>训练时 27 个位置的 logits 都会参与 loss，推理生成时只取最后一个位置。</strong> 因为生成时你只关心「下一个」，而前 26 个位置要预测的 token 已经在输入里了。</p>
+  </div>
+
+  <h3>3.4 选一个 token，拼回输入，然后重复</h3>
+  <p>拿到概率后，有两种常见选法：</p>
+  <ul>
+    <li><a href="../reference/glossary.html#greedy-decoding">贪心解码（greedy）</a>：直接选概率最大的，本例是 <code>大</code>（565）。</li>
+    <li><a href="../reference/glossary.html#sampling">采样（sampling）</a>：按概率分布随机抽。本例在 <code>temperature=0.85, top_k=50, top_p=0.95, seed=42</code> 下，也抽到了 <code>大</code>——只是巧合，换 seed 或换提示词就可能不同。</li>
+  </ul>
+  <p>选中 <code>大</code> 之后，循环做三件事：<strong>把 565 追加到输入末尾 → 再跑一次 forward → 再选下一个 token</strong>。脚本最终生成了 21 个新 token 并停下，是因为模型输出了一个特殊的结束 token <code>&lt;|im_end|&gt;</code>（id 2），而不是因为撞到了 <code>--max-new-tokens</code>。</p>
+  <p>最后看一眼 KV cache 那一行：<code>key shape (1, 4, 27, 96)</code>。这表示缓存了每层 4 个 KV 头、27 个位置、每个头 96 维的 Key。<a href="../reference/glossary.html#kv-cache">KV cache</a> 让模型生成下一个 token 时，不必把前 27 个位置的 K/V 全部重算一遍；它是「用显存换速度」的工程手段。为什么是 4 而不是 8 个 KV 头？第 4 课讲 GQA 时会揭开。</p>
+
+  <h2 id="numbers"><span class="h-num">04</span>把数字对上号：形状与模型名片</h2>
+  <p>第一次读源码时，不需要记住所有公式，但下面这些形状和数字要能对上号。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>阶段</th><th>典型形状</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td>消息 <code>messages</code></td><td class="num">Python 列表</td><td>带 <code>role</code> / <code>content</code> 的对话</td></tr>
+        <tr><td>对话模板文本</td><td class="num">字符串</td><td>加入 <code>&lt;|im_start|&gt;</code> 等标记</td></tr>
+        <tr><td><code>input_ids</code></td><td class="num">(1, 27)</td><td>(batch, token 数)</td></tr>
+        <tr><td>embedding 后</td><td class="num">(1, 27, 768)</td><td>每个 token 一个 768 维向量</td></tr>
+        <tr><td>8 层 Block 后</td><td class="num">(1, 27, 768)</td><td>形状不变，内容被上下文更新</td></tr>
+        <tr><td>整段 <code>logits</code></td><td class="num">(1, 27, 6400)</td><td>每个位置对 6400 个 token 打分</td></tr>
+        <tr><td>最后一个位置</td><td class="num">(6400,)</td><td>只用它预测下一个 token</td></tr>
+        <tr><td>softmax 后</td><td class="num">(6400,)</td><td>概率，总和为 1</td></tr>
+        <tr><td>选中的 token</td><td class="num">标量 id</td><td>追加回 <code>input_ids</code>，循环继续</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="stat-grid" aria-label="MiniMind-3 模型名片">
+    <div class="stat"><span class="v">63.91M</span><span class="k">参数量（约 6391 万）</span></div>
+    <div class="stat"><span class="v">8 层</span><span class="k">num_hidden_layers</span></div>
+    <div class="stat"><span class="v">768</span><span class="k">hidden_size（隐藏维度）</span></div>
+    <div class="stat"><span class="v">6400</span><span class="k">vocab_size（词表大小）</span></div>
+  </div>
+
+  <p>再补几个你会在下一课遇到的配置：8 个 Query 头、4 个 KV 头、每个头 96 维、前馈中间维度 2432、最大位置 32768。<strong>最大位置 32768 只是位置编码的容量上限，不代表模型真的在 32768 个 token 上训练过</strong>；MiniMind 主线预训练默认 <code>max_seq_len=340</code>，SFT 默认 768。至于 63.91M 到底怎么算出来、为什么 <code>lm_head</code> 和 <code>embed_tokens</code> 可以共享一份权重，是第 3 课的「参数账本」。</p>
+
+  <h2 id="experiments"><span class="h-num">05</span>自己改一改：两个小实验</h2>
+  <div class="try">
+    <span class="tag">动手实验 A · 换一个提示词</span>
+    <h3>看看模型对“下一个 token”有多确定</h3>
+    <div class="code">
+      <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>观察 Top-5 概率</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\lesson01_trace.py --prompt "为什么天空是蓝色的？"</code></pre>
+    </div>
+    <p>记录两件事：<strong>排第一的候选是什么、概率是多少？</strong> 如果 top-1 只有 30% 左右，说明模型觉得还有多个同样合理的续写；如果超过 90%，说明它非常确定。没有「正确数字」，关键是学会读这张表。</p>
+  </div>
+
+  <div class="try">
+    <span class="tag">动手实验 B · 改温度</span>
+    <h3>同一提示词，保守一点 vs 放开一点</h3>
+    <div class="code">
+      <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 比较两次生成</span><span>temperature</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\lesson01_trace.py --prompt "用一句话解释什么是大语言模型。" --temperature 0.1
+<span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\lesson01_trace.py --prompt "用一句话解释什么是大语言模型。" --temperature 1.3</code></pre>
+    </div>
+    <p><a href="../reference/glossary.html#temperature">Temperature</a> 会缩放 logits：调低，概率分布更尖，回答更稳、更保守；调高，分布更平，用词更多样，也更容易跑偏或重复。脚本的 <code>--temperature 0</code> 会切到纯贪心；<code>--top-k 1</code> 也会只剩最高分候选，效果等同于贪心。</p>
+    <details>
+      <summary>做完再看：为什么随机种子固定了，两个温度的输出还会不同？</summary>
+      <p>固定种子只保证「同一段随机数序列」。温度改变了概率分布，同一个随机数落在不同的累积概率区间里，抽到的 token 就可能不同。如果还想再确认一次，把两次命令的 <code>--seed</code> 都改成同一个值（默认已经是 42）；换一个 seed 再跑，又能看到新的变化。</p>
+    </details>
+  </div>
+
+  <h2 id="quiz"><span class="h-num">06</span>检索小测：检查是否真的懂了</h2>
+  <p>不翻上面的内容，凭记忆作答。选完立即有反馈，四题做完会显示成绩。</p>
+
+  <div class="quiz" data-quiz-id="lesson01-check" data-perfect="全对：你已经能用自己的话复述一次生成的闭环。" data-retry="回到第 3 节的追踪输出，对照第 4 节的形状表再核对一遍，然后点「重做」。">
+    <div class="quiz-head">
+      <span class="quiz-kicker">Retrieval · 4 questions</span>
+      <h2>第 1 课 · 检查理解</h2>
+      <p>四题都答完才会显示最终结果；错哪题，就回到对应小节再看一眼。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="b">
+      <p class="q-text"><span class="q-num">01</span>模型直接接收的 <code>input_ids</code> 是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">原始文本字符</button>
+        <button class="quiz-option" data-choice="b">词表编号序列</button>
+        <button class="quiz-option" data-choice="c">拼音音节序列</button>
+        <button class="quiz-option" data-choice="d">句法树形结构</button>
+      </div>
+      <p class="quiz-explain" hidden>Tokenizer 把文本映射成词表里的整数编号；模型的 embedding 层只查这些整数。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="d">
+      <p class="q-text"><span class="q-num">02</span>要把 logits 变成候选 token 的概率分布，需要哪种运算？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">取绝对值</button>
+        <button class="quiz-option" data-choice="b">开平方根</button>
+        <button class="quiz-option" data-choice="c">矩阵转置</button>
+        <button class="quiz-option" data-choice="d">指数归一</button>
+      </div>
+      <p class="quiz-explain" hidden>Softmax 先对每个分数取指数，再除以所有指数之和，得到 0–1 之间、总和为 1 的概率。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="a">
+      <p class="q-text"><span class="q-num">03</span>生成下一个 token 后，自回归循环下一步做什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">拼回输入序列</button>
+        <button class="quiz-option" data-choice="b">重新训练模型</button>
+        <button class="quiz-option" data-choice="c">清空全部历史</button>
+        <button class="quiz-option" data-choice="d">改写词表大小</button>
+      </div>
+      <p class="quiz-explain" hidden>把新 token 追加到输入末尾，再跑一次 forward 预测下一个；整个生成过程中权重不变。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="c">
+      <p class="q-text"><span class="q-num">04</span><code>&lt;|im_start|&gt;</code> 和 <code>&lt;|im_end|&gt;</code> 在 MiniMind 里是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">普通单词片段</button>
+        <button class="quiz-option" data-choice="b">数学运算符号</button>
+        <button class="quiz-option" data-choice="c">特殊词表标记</button>
+        <button class="quiz-option" data-choice="d">连续浮点向量</button>
+      </div>
+      <p class="quiz-explain" hidden>它们是词表里的特殊 token，用来标记消息开始和结束；模型学会在回答结束时输出 <code>&lt;|im_end|&gt;</code>，生成循环据此停下。</p>
+    </div>
+
+    <div class="quiz-footer">
+      <span class="quiz-result" aria-live="polite"></span>
+      <span class="quiz-score">答对 0 / 4</span>
+      <button class="quiz-reset" type="button">重做</button>
+    </div>
+  </div>
+
+  <h2 id="recall"><span class="h-num">07</span>离堂回忆、主源与下一步</h2>
+
+  <section class="recall" aria-label="离堂回忆">
+    <span class="label">离堂回忆 · 先别翻上面</span>
+    <h2>用 30 秒讲清一次生成</h2>
+    <p>合上页面，向自己（或者直接在对话里告诉我）解释：MiniMind 收到「为什么天空是蓝色的？」之后，从一串文字到吐出第一个字，中间经历了哪些变换？</p>
+    <p>要求至少用上这些词中的四个：<strong>对话模板、token、embedding、8 层 Block、logits、softmax、采样、KV cache</strong>。</p>
+    <p>再追问自己两个问题：<strong>logits 和概率的区别是什么？为什么推理时只取最后一个位置？</strong></p>
+  </section>
+
+  <div class="note source">
+    <span class="label">首选主源阅读 · 读完再回来</span>
+    <p><strong>仓库源码（第一优先）</strong>：读 <a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a> 里 <code>MiniMindForCausalLM.forward</code> 与 <code>generate</code> 两段（文件末尾约 55 行），再对照 <a href="../minimind/eval_llm.py">minimind/eval_llm.py</a> 的 66–94 行看它怎么调用。读完你会发现：刚才追踪脚本做的事情，就是这段 <code>generate</code> 循环的简化展开。</p>
+    <p><strong>项目主源</strong>：<a href="../minimind/README.md">minimind/README.md</a> 的「模型」「模型配置」两节（约 587–643 行），建立模型结构的全局印象。结构化目录见 <a href="../reference/course-map.html">课程地图</a>，不认识的词查 <a href="../reference/glossary.html">术语表</a>。</p>
+    <p><strong>想再看一个“从零手写”的版本（可选）</strong>：Andrej Karpathy 的 <a href="https://www.youtube.com/watch?v=kCc8FmEb1nY">Let's build GPT: from scratch, in code, spelled out</a>。先看前 25 分钟即可，不必一次看完；它会帮你把“下一个 token 预测”与后面的注意力直觉连起来。</p>
+  </div>
+
+  <div class="note action">
+    <span class="label">下一课与补课</span>
+    <p><strong>下一课 L02：Tokenizer 与对话模板</strong>（待开课）。你现在的进度是 L01；回复「继续」，我就写 L02，把今天看到的 <code>&lt;|im_start|&gt;</code>、<code>user</code> 被切成 <code>us</code>+<code>er</code>、以及思维链 / 工具调用模板一次讲透。</p>
+    <p>如果第 3 节有哪个词让你发懵，别硬扛：<strong>「插入 P01」</strong>补 PyTorch 张量与自动求导的直觉，或<strong>「插入 P03」</strong>补 softmax、概率、交叉熵。补完我们就回到这课卡住的地方。</p>
+  </div>
+
+  <nav class="lesson-nav" aria-label="课程导航">
+    <a class="nav-card" href="../reference/course-map.html">
+      <span class="nk">← 回头查</span>
+      <strong>课程地图：18 课与 P 系列依赖池</strong>
+    </a>
+    <a class="nav-card next" href="../reference/glossary.html">
+      <span class="nk">随手查 →</span>
+      <strong>术语表：logits、KV cache、RoPE…</strong>
+    </a>
+  </nav>
+
+  <div class="ask-teacher">
+    <span class="label">我是你的老师，随时打断</span>
+    <p>有任何一句没看懂，直接问我，不用先组织得很完整。你可以说：「为什么只在最后一个位置取 logits？」「softmax 为什么要取指数？」「KV cache 具体缓存了什么？」「为什么 user 会被切成两个 token？」我会先补你卡住的那一块，再带你往下走。</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 第 1 课（L01）</span>
+    <span><a href="../reference/course-map.html">课程地图</a> · <a href="../reference/glossary.html">术语表</a> · <a href="../COURSE.md">COURSE.md</a></span>
+  </footer>
+</div>
+<script src="../assets/quiz.js"></script>
+</body>
+</html>

@@ -1,0 +1,422 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>课程地图 · MiniMind 学习工作区</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page wide">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="./course-map.html">课程地图</a>
+      <a href="./glossary.html">术语表</a>
+      <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
+    </nav>
+  </header>
+
+  <header class="hero cm-hero">
+    <p class="eyebrow">Roadmap · 课程地图</p>
+    <h1>从跑通 MiniMind，到复现全链路与做出垂域助手</h1>
+    <div class="hero-rule"></div>
+    <p class="lede">主线 18 课，每一课是一个<strong>完整能力单元</strong>，不是「一个文件一课」。先跑通可验证的结果，再补原理；不按学习时长切课。遇到不懂的前置概念，就插入 P 系列补课，补完回到主线。</p>
+    <div class="chips">
+      <span class="chip accent">当前进度：L01 已上线</span>
+      <span class="chip">L02–L18 待开课</span>
+      <span class="chip gold">全链路复现 + 垂域 LoRA 实操</span>
+      <span class="chip rust">代码基线 6c774d8</span>
+    </div>
+    <div class="anchor-jump">
+      <a href="#stage-0">阶段 0 · 跑起来</a>
+      <a href="#stage-1">阶段 1 · 看懂模型</a>
+      <a href="#stage-2">阶段 2 · 训练主线</a>
+      <a href="#stage-3">阶段 3 · 后训练工具箱</a>
+      <a href="#stage-4">阶段 4 · 实战交付</a>
+      <a href="#prereq-pool">按需补充池 P01–P11</a>
+      <a href="#routes">两条实战路线</a>
+    </div>
+  </header>
+
+  <div class="legend">
+    <span><i class="dot"></i> 可学：页面已上线，点卡片进入</span>
+    <span><i class="dot wait"></i> 待开课：完成当前课后再写，不提前囤半成品</span>
+    <span>卡片里的 <code>Pxx</code> 表示卡住时可插入的依赖课</span>
+  </div>
+
+  <div class="note insight">
+    <span class="label">怎么用这张图</span>
+    <p>从 <a href="../lessons/0001-run-minimind-inference.html">L01</a> 开始，一课一课往下走即可。每课先看「学完能做什么」，再看「直接依赖」；如果某一课的概念让你发懵，直接把对应 P 课名或编号发给我，例如「插入 P07」，我们先补那一段，再回来继续主线。</p>
+  </div>
+
+  <section class="stage" id="stage-0">
+    <div class="stage-head">
+      <span class="stage-no">Stage 0</span>
+      <h2>跑起来：先看到模型真的在说话</h2>
+      <p>不先讲数学。先让 MiniMind 在 CPU 上跑通，再用一个可观察的追踪脚本把一次生成拆开看。</p>
+    </div>
+    <div class="lesson-grid">
+      <a class="lesson-card current" id="l01" href="../lessons/0001-run-minimind-inference.html">
+        <div class="lc-top"><span class="lc-code">L01 · 已上线</span><span class="lc-status live">可学</span></div>
+        <div class="lesson-title">让 MiniMind 开口说话</div>
+        <p class="lesson-win">跑通一次生成；讲清「对话模板 → token → logits → 概率 → 选一个 token → 拼回输入」的闭环，并看懂追踪脚本的每一步输出。</p>
+        <div class="lc-meta">
+          <span class="tag src">eval_llm.py</span>
+          <span class="tag src">model_minimind.py</span>
+          <span class="tag dep">无直接依赖</span>
+          <span class="tag p">可补 P01 · P03</span>
+        </div>
+        <span class="lc-cta">进入第 1 课 →</span>
+      </a>
+    </div>
+  </section>
+
+  <section class="stage" id="stage-1">
+    <div class="stage-head">
+      <span class="stage-no">Stage 1</span>
+      <h2>看懂模型：从输入到输出的完整数据流</h2>
+      <p>一条消息怎么变成 token，64M 参数放在哪里，注意力/前馈/MoE 各自做什么，采样为什么让回答不一样。每课都配小张量或小脚本验证。</p>
+    </div>
+    <div class="lesson-grid">
+      <article class="lesson-card planned" id="l02">
+        <div class="lc-top"><span class="lc-code">L02</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">Tokenizer 与对话模板</div>
+        <p class="lesson-win">把任意多轮 / 工具 / 思考消息变成 token id；解释 BPE、6400 词表、特殊 token、<code>apply_chat_template</code> 与角色边界。</p>
+        <div class="lc-meta">
+          <span class="tag src">tokenizer_config.json</span>
+          <span class="tag src">train_tokenizer.py</span>
+          <span class="tag dep">依赖 L01</span>
+          <span class="tag p">可补 P01</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l03">
+        <div class="lc-top"><span class="lc-code">L03</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">模型骨架与参数账本</div>
+        <p class="lesson-win">画出 <code>input_ids → embedding → 8×Block → norm → lm_head</code> 的形状流；手算并核对 63.91M 参数与权重绑定。</p>
+        <div class="lc-meta">
+          <span class="tag src">model_minimind.py</span>
+          <span class="tag dep">依赖 L02</span>
+          <span class="tag p">可补 P01 · P02</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l04">
+        <div class="lc-top"><span class="lc-code">L04</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">自注意力、GQA 与 RoPE</div>
+        <p class="lesson-win">手写单头 scaled dot-product attention；解释 causal mask、QK-Norm、8Q/4KV 的 GQA，以及 RoPE 与 YaRN 在做什么。</p>
+        <div class="lc-meta">
+          <span class="tag src">Attention</span>
+          <span class="tag src">precompute_freqs_cis</span>
+          <span class="tag dep">依赖 L03</span>
+          <span class="tag p">可补 P02 · P03 · P07</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l05">
+        <div class="lc-top"><span class="lc-code">L05</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">前馈网络、RMSNorm 与残差</div>
+        <p class="lesson-win">解释 Pre-Norm 残差块、RMSNorm 与 SwiGLU 的三个投影各自的作用；用小张量手算并与源码输出核对。</p>
+        <div class="lc-meta">
+          <span class="tag src">RMSNorm</span>
+          <span class="tag src">FeedForward</span>
+          <span class="tag src">MiniMindBlock</span>
+          <span class="tag dep">依赖 L03</span>
+          <span class="tag p">可补 P03 · P05</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l06">
+        <div class="lc-top"><span class="lc-code">L06</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">MoE 专家路由与负载均衡</div>
+        <p class="lesson-win">讲清 top-1 路由、直通估计、aux loss 与 <code>198M-A64M</code> 的含义；核对 Dense 与 MoE 的参数账本。</p>
+        <div class="lc-meta">
+          <span class="tag src">MOEFeedForward</span>
+          <span class="tag src">get_model_params</span>
+          <span class="tag dep">依赖 L05</span>
+          <span class="tag p">可补 P03 · P05</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l07">
+        <div class="lc-top"><span class="lc-code">L07</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">解码、采样与 KV Cache</div>
+        <p class="lesson-win">自己写一个最小自回归循环；对比 greedy / temperature / top-k / top-p / repetition penalty；讲清 prefill、decode 与 KV Cache。</p>
+        <div class="lc-meta">
+          <span class="tag src">generate</span>
+          <span class="tag src">eval_llm.py</span>
+          <span class="tag dep">依赖 L01 · L04</span>
+          <span class="tag p">可补 P03</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="stage" id="stage-2">
+    <div class="stage-head">
+      <span class="stage-no">Stage 2</span>
+      <h2>训练主线：从一条样本到一次参数更新</h2>
+      <p>先跑通一个最小过拟合实验，再进入真正的 PreTrain 与 SFT。每一步都知道 loss 在算什么、哪些 token 被遮住、显存和 checkpoint 怎么处理。</p>
+    </div>
+    <div class="lesson-grid">
+      <article class="lesson-card planned" id="l08">
+        <div class="lc-top"><span class="lc-code">L08</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">预训练最小闭环</div>
+        <p class="lesson-win">用 1–2 条样本做过拟合实验：看懂 shift、交叉熵、backward、AdamW、余弦学习率、梯度累积/裁剪、混合精度与断点续训。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_pretrain.py</span>
+          <span class="tag src">PretrainDataset</span>
+          <span class="tag src">trainer_utils.py</span>
+          <span class="tag dep">依赖 L03</span>
+          <span class="tag p">可补 P01 · P04 · P05 · P06 · P09</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l09">
+        <div class="lc-top"><span class="lc-code">L09</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">SFT 与标签遮罩</div>
+        <p class="lesson-win">验证「只有 assistant 段才算 loss」的 mask 是怎么生成的；看懂多轮、system、思考标签与工具样本怎样进入 <code>train_full_sft.py</code>。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_full_sft.py</span>
+          <span class="tag src">SFTDataset</span>
+          <span class="tag src">generate_labels</span>
+          <span class="tag dep">依赖 L08 · L02</span>
+          <span class="tag p">可补 P03 · P05</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="stage" id="stage-3">
+    <div class="stage-head">
+      <span class="stage-no">Stage 3</span>
+      <h2>后训练工具箱：同一套模型，不同的训练信号</h2>
+      <p>LoRA、蒸馏、DPO、PPO、GRPO/CISPO、Agentic RL。重点不是背公式，而是看清「数据长什么样、损失在优化什么、要几个模型、代价在哪」。L11–L15 不阻塞路线 A，可后补。</p>
+    </div>
+    <div class="lesson-grid">
+      <article class="lesson-card planned" id="l10">
+        <div class="lc-top"><span class="lc-code">L10</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">LoRA 与模型合并导出</div>
+        <p class="lesson-win">讲清低秩增量与冻结基模；跑小规模 LoRA；把 base + LoRA 合并回完整权重，并导出为 Transformers 格式。</p>
+        <div class="lc-meta">
+          <span class="tag src">model_lora.py</span>
+          <span class="tag src">train_lora.py</span>
+          <span class="tag src">convert_model.py</span>
+          <span class="tag dep">依赖 L09</span>
+          <span class="tag p">可补 P02</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l11">
+        <div class="lc-top"><span class="lc-code">L11</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">知识蒸馏</div>
+        <p class="lesson-win">区分黑盒与白盒蒸馏；读懂 CE + KL、温度 T、alpha、教师/学生 logits 截断，并跑通一次小规模白盒蒸馏。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_distillation.py</span>
+          <span class="tag dep">依赖 L09</span>
+          <span class="tag p">可补 P03</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l12">
+        <div class="lc-top"><span class="lc-code">L12</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">DPO 直接偏好优化</div>
+        <p class="lesson-win">解释 chosen/rejected、参考模型、序列 log-prob、beta 与 <code>logsigmoid</code>；跑通 DPO 并对比 SFT 前后的回答差异。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_dpo.py</span>
+          <span class="tag src">DPODataset</span>
+          <span class="tag dep">依赖 L09</span>
+          <span class="tag p">可补 P03 · P08</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l13">
+        <div class="lc-top"><span class="lc-code">L13</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">RLAIF：GRPO 与 CISPO</div>
+        <p class="lesson-win">走通 rollout → reward → 组内优势 → ratio/clip/KL；解释 CISPO 与 GRPO 的梯度差异，并跑通一次小规模训练。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_grpo.py</span>
+          <span class="tag src">rollout_engine.py</span>
+          <span class="tag src">RLAIFDataset</span>
+          <span class="tag dep">依赖 L09 · L07</span>
+          <span class="tag p">可补 P03 · P08</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l14">
+        <div class="lc-top"><span class="lc-code">L14</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">PPO、Critic 与 GAE</div>
+        <p class="lesson-win">讲清 Actor/Critic、GAE、value loss、clip、多轮 mini-batch 更新与 KL early-stop；用同一批数据对比 PPO 与 GRPO 的代价。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_ppo.py</span>
+          <span class="tag src">CriticModel</span>
+          <span class="tag src">rollout_engine.py</span>
+          <span class="tag dep">依赖 L13</span>
+          <span class="tag p">可补 P08</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l15">
+        <div class="lc-top"><span class="lc-code">L15</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">Agentic RL 与 Rollout 引擎</div>
+        <p class="lesson-win">走通多轮工具调用轨迹、轨迹奖励构成、响应 mask/logp 对齐，以及 <code>torch</code>/SGLang 解耦；跑一次工具调用评测。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_agent.py</span>
+          <span class="tag src">rollout_engine.py</span>
+          <span class="tag src">eval_toolcall.py</span>
+          <span class="tag dep">依赖 L13 · L14 · L02</span>
+          <span class="tag p">可补 P08</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section class="stage" id="stage-4">
+    <div class="stage-head">
+      <span class="stage-no">Stage 4</span>
+      <h2>实战交付：把模型变成能演示、能评估的东西</h2>
+      <p>先学会可信评估与导出/服务，再二选一或都做：垂域 LoRA 助手、从零复现 MiniMind-3 Zero。</p>
+    </div>
+    <div class="lesson-grid">
+      <article class="lesson-card planned" id="l16">
+        <div class="lc-top"><span class="lc-code">L16</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">评测、转换与服务</div>
+        <p class="lesson-win">设计一个可信的小评测；做 torch ↔ Transformers 转换、LoRA 合并、OpenAI 兼容 API 服务，并检查流式、思考与工具输出。</p>
+        <div class="lc-meta">
+          <span class="tag src">convert_model.py</span>
+          <span class="tag src">serve_openai_api.py</span>
+          <span class="tag src">eval_toolcall.py</span>
+          <span class="tag dep">依赖 L10 · L09</span>
+          <span class="tag p">可补 P10 · P11</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l17">
+        <div class="lc-top"><span class="lc-code">L17</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">实战 A：垂域 LoRA 助手</div>
+        <p class="lesson-win">自造 200–500 条领域对话，建基线，训练 LoRA，合并导出，用 API 服务，并提交一份前后对比评估报告。</p>
+        <div class="lc-meta">
+          <span class="tag src">自建数据 + L10/L16</span>
+          <span class="tag dep">依赖 L09 · L10 · L16</span>
+          <span class="tag p">可补 P10 · P11</span>
+        </div>
+      </article>
+
+      <article class="lesson-card planned" id="l18">
+        <div class="lc-top"><span class="lc-code">L18</span><span class="lc-status">待开课</span></div>
+        <div class="lesson-title">实战 B：从零复现 Zero</div>
+        <p class="lesson-win">在租用 GPU 上用 mini 数据跑 Pretrain → SFT（自主加练 DPO/GRPO），保存 loss 曲线、checkpoint 与失败分析，提交复现报告。</p>
+        <div class="lc-meta">
+          <span class="tag src">train_pretrain.py</span>
+          <span class="tag src">train_full_sft.py</span>
+          <span class="tag src">train_grpo.py</span>
+          <span class="tag dep">依赖 L08–L16</span>
+          <span class="tag p">可补 P09 · P11</span>
+        </div>
+      </article>
+    </div>
+  </section>
+
+  <section id="prereq-pool">
+    <h2 style="margin-top:3.4rem;"><span class="h-num">P</span>按需补充池：卡在哪，就补哪</h2>
+    <p>这些课<strong>不默认全部学习</strong>。它们像工具箱：主线课里如果某个数学或 PyTorch 概念让你卡住，直接说「插入 P07」，我就先写并带你补这一块，再回到主线。每张卡片列出了「什么时候插入」的信号。</p>
+
+    <div class="p-grid">
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P01</span><h3>PyTorch 最小实践</h3></div>
+        <p>张量创建、shape/dtype/device、矩阵乘法、softmax、<code>nn.Linear</code>/<code>nn.Embedding</code>、<code>backward()</code>、<code>no_grad</code>。</p>
+        <p class="p-when"><b>插入信号：</b>L01 的 <code>.shape</code> 看不懂；L03/L08 读 <code>nn.Module</code> 吃力。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P02</span><h3>向量、矩阵与线性变换</h3></div>
+        <p>点积、矩阵乘法、转置、外积、范数、秩、低秩分解的几何直觉。</p>
+        <p class="p-when"><b>插入信号：</b>L03 参数形状、L04 的 QKᵀ、L10 的 <code>B·A</code> 发懵。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P03</span><h3>概率、Softmax 与交叉熵</h3></div>
+        <p>条件概率、log、softmax、交叉熵、困惑度、KL 散度、采样与数值稳定。</p>
+        <p class="p-when"><b>插入信号：</b>L01 logits 变概率、L04 注意力权重、L08 loss、L11 KL、L13 ratio 不清楚。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P04</span><h3>导数、梯度下降与 AdamW</h3></div>
+        <p>导数与链式法则直觉、梯度、SGD → AdamW、学习率与 cosine schedule、梯度裁剪与累积。</p>
+        <p class="p-when"><b>插入信号：</b>L08 看到 <code>backward()</code>、学习率、梯度裁剪没感觉。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P05</span><h3>神经网络训练基础</h3></div>
+        <p>神经元与层、激活函数、残差连接、归一化、训练/验证、欠拟合/过拟合、dropout。</p>
+        <p class="p-when"><b>插入信号：</b>L05/L08/L09 对激活、归一化、残差、过拟合没有框架。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P06</span><h3>反向传播与计算图</h3></div>
+        <p>计算图、链式法则、线性层/softmax/attention 的梯度形状、梯度累加与冻结。</p>
+        <p class="p-when"><b>插入信号：</b>不理解 loss 如何影响每个参数；看不懂 <code>detach</code>/<code>no_grad</code>。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P07</span><h3>Attention 与 Transformer 直觉</h3></div>
+        <p>文本如何变成向量；注意力=加权查表；Q/K/V 直观；causal mask 的必要性；多头与位置编码；为何替代 RNN。</p>
+        <p class="p-when"><b>插入信号：</b>L04 一上来就是 Q/K/V、mask、multi-head、position，看不下去。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P08</span><h3>强化学习基础</h3></div>
+        <p>状态/动作/策略/轨迹/奖励/回报、value 与 advantage、on/off-policy、importance sampling、policy gradient、PPO clip、KL 约束、奖励稀疏与 reward hacking。</p>
+        <p class="p-when"><b>插入信号：</b>L12–L15 的 policy、reward、advantage、ratio、KL 不清楚。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P09</span><h3>混合精度、显存与 DDP</h3></div>
+        <p>fp32/fp16/bf16、autocast、loss scaling、显存估算、梯度累积 vs batch size、DDP 数据并行、checkpoint 续训。</p>
+        <p class="p-when"><b>插入信号：</b>L08 的 <code>autocast</code>/<code>GradScaler</code>、<code>DistributedDataParallel</code>；L18 租卡前。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P10</span><h3>语言模型评测</h3></div>
+        <p>loss/PPL/BPB、准确率、可验证奖励、LLM-as-judge、评测集污染、样本量与随机性。</p>
+        <p class="p-when"><b>插入信号：</b>L16/L17 要设计对比实验、写结论时。</p>
+      </article>
+
+      <article class="p-card">
+        <div class="p-top"><span class="p-code">P11</span><h3>云 GPU 与 Linux 实操</h3></div>
+        <p>选卡与租用、SSH、CUDA/PyTorch 自检、文件上传下载、<code>tmux</code>/<code>nohup</code>、磁盘与断点续训、关机省钱。</p>
+        <p class="p-when"><b>插入信号：</b>L17/L18 需要租 GPU、上传数据、后台训练时。</p>
+      </article>
+    </div>
+  </section>
+
+  <section id="routes">
+    <h2><span class="h-num">↗</span>两条实战路线</h2>
+    <div class="route-grid">
+      <article class="route-card">
+        <span class="rk">路线 A · 先拿到成果</span>
+        <h3>垂域 LoRA 助手</h3>
+        <p>先完成「领域数据 → LoRA → 合并导出 → OpenAI 兼容服务 → 对比评估」的闭环，建立正反馈。之后随时回来补 L06、L11–L15 和路线 B。</p>
+        <div class="route-path">L01 → L02 → L03 → L04 → L05 → L07<br>→ L08 → L09 → L10 → L16 → L17</div>
+      </article>
+      <article class="route-card">
+        <span class="rk">路线 B · 完整复现</span>
+        <h3>MiniMind-3 Zero</h3>
+        <p>在租用的 GPU 上用 mini 数据跑 Pretrain → SFT，保存 loss 曲线与 checkpoint；有余力再选做 DPO/GRPO，并写复现报告。</p>
+        <div class="route-path">L01 → … → L16 → L18<br>（L11–L15 不阻塞 Zero，但决定能否讲清全链路）</div>
+      </article>
+    </div>
+    <div class="note action">
+      <span class="label">随时可以改路线</span>
+      <p>直接告诉我：「插入 P07」「我想先做垂域助手，需要先学什么」「L04 没懂，换个讲法」。路线变化时，我会先改 <code>COURSE.md</code> 和这张地图，再写下一课，保证你看到的进度就是真实进度。</p>
+    </div>
+  </section>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 课程地图（对应 <code>COURSE.md</code>）</span>
+    <span><a href="./glossary.html">术语表</a> · <a href="../lessons/0001-run-minimind-inference.html">进入第 1 课</a></span>
+  </footer>
+</div>
+</body>
+</html>

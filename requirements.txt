@@ -1,0 +1,9 @@
+# MiniMind 学习工作区的直接依赖（Python 3.11）
+# CPU 环境：先按 README 安装 torch CPU 版，再安装本文件：
+#   .\.venv\Scripts\python.exe -m pip install -r requirements.txt
+torch==2.6.0
+transformers==4.57.6
+numpy==1.26.4
+pyarrow==17.0.0
+datasets==3.6.0
+modelscope==1.40.3
