@@ -17,6 +17,7 @@
 - 依赖池：P01–P11 是「按需插入」的短课，不默认全写；只有当用户卡住或主动要求时才落成 `lessons/` 配套材料。
 - 学习记录：只有用户展示出真实理解或更正误解后才新增 `learning-records/`，不记录「已看过」。
 - 每课主源：优先用仓库代码 + 原始论文/权威课程；外部链接放在 `RESOURCES.md`。
+- 环境还原：以 `README.md` 的「在另一台机器还原可用环境」为准；`requirements.txt` 只是同一份直接依赖的便捷写法，任何依赖变更必须同步改 README 与 `requirements.txt`，并尽量在全新虚拟环境验证。
 
 ## 本机环境备忘（已实测）
 
@@ -24,8 +25,10 @@
 - 仓库：`minimind/`，`git clone --depth 1`，提交 `6c774d8`（2026-12-17）。
 - 模型：`minimind-3/`，通过 `modelscope download --model gongjy/minimind-3 --local_dir ./minimind-3` 下载，约 128 MB。
 - 虚拟环境：`.venv/`（Python 3.11.7）
-  - `torch==2.6.0+cpu`、`transformers==4.57.6`、`datasets==3.6.0`、`numpy==1.26.4`、`modelscope==1.40.3`
+  - 核心：`torch==2.6.0+cpu`、`transformers==4.57.6`、`datasets==3.6.0`、`numpy==1.26.4`、`modelscope==1.40.3`、`tokenizers==0.22.2`
+  - 后续课所需：`fastapi==0.120.1`、`uvicorn==0.38.0`、`pydantic==2.11.5`、`openai==1.59.6`、`streamlit==1.50.0`、`swanlab==0.9.8`（Streamlit 使 pandas 解析为 `2.3.3`）
   - **注意**：`pyarrow` 必须钉在 `17.0.0`；新版 pyarrow 要求 NumPy 2，会和仓库钉住的 1.26.4 冲突。
+  - 还原验证：2026-12-30 用 README 的 Windows CPU 命令新建临时 venv 完整安装，`pip check` 通过，`labs/lesson01_trace.py` 可正常生成（约 29 tokens/s）。
 - 推理实测：CPU 上 `eval_llm.py` 与 `labs/lesson01_trace.py` 都能跑，约 25–36 tokens/s；无需 GPU 即可上第 1 课。
 - 运行前如遇中文乱码，设置 `$env:PYTHONUTF8='1'`；lab 脚本已自行重设 stdout 编码。
 - 模型文件 `config.json` 是 Qwen3 兼容结构（`Qwen3ForCausalLM`），`trust_remote_code=True` 加载；本地原生代码在 `minimind/model/model_minimind.py`，两者参数结构对应。
