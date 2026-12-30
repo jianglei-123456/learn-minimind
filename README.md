@@ -8,6 +8,7 @@
 - **第 2 课（当前进度）**：[lessons/0002-tokenizer-and-chat-template.html](lessons/0002-tokenizer-and-chat-template.html)
 - **课程地图**：[reference/course-map.html](reference/course-map.html)（文本版：[COURSE.md](COURSE.md)）
 - **术语表**：[reference/glossary.html](reference/glossary.html)
+- **按需补课 P01**：[lessons/p01-pytorch-minimum.html](lessons/p01-pytorch-minimum.html)（PyTorch 最小实践）
 - **学习使命与偏好**：[MISSION.md](MISSION.md)、[NOTES.md](NOTES.md)
 - **学习记录**：[learning-records/](learning-records/)
 - **主源与社区**：[RESOURCES.md](RESOURCES.md)
@@ -16,7 +17,7 @@
 
 ```text
 .
-├── lessons/             # 主线课程，一课一个自包含 HTML
+├── lessons/             # 主线课程与 P 系列补课，一课一个自包含 HTML
 ├── labs/                # 课程配套的追踪 / 实验脚本
 ├── reference/           # 课程地图、术语表等可反复查阅的资料
 ├── assets/              # 课程共用样式与交互组件（teach.css、quiz.js）
@@ -152,5 +153,5 @@ cd ..
 ## 当前进度
 
 - 主线：**L01–L02 已上线**；L03–L18 待开课。
-- 按需依赖课：P01–P11 已规划，尚未落成；卡住时说「插入 Pxx」即可。
-- 下一步：完成第 2 课，然后回复「继续 L03」。
+- 按需依赖课：**P01 已上线**；P02–P11 已规划，尚未落成；卡住时说「插入 Pxx」即可。
+- 下一步：完成第 2 课（或补完 P01），然后回复「继续 L03」。

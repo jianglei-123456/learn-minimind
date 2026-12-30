@@ -1,0 +1,323 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>补课 P01 · PyTorch 最小实践</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="../reference/course-map.html">课程地图</a>
+      <a href="../reference/glossary.html">术语表</a>
+      <a href="./0001-run-minimind-inference.html">第 1 课</a>
+      <a href="./0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="./p01-pytorch-minimum.html">P01</a>
+    </nav>
+  </header>
+
+  <header class="hero">
+    <p class="eyebrow">补课 P01 · 按需插入 · 服务 L01 / L03 / L08</p>
+    <h1>PyTorch 最小实践</h1>
+    <div class="hero-rule"></div>
+    <p class="subtitle">不铺开 PyTorch API。只学读懂 MiniMind 必须的六件事：张量形状、embedding 查表、Linear 矩阵乘、softmax 与交叉熵、backward 更新、no_grad 推理。</p>
+    <div class="chips">
+      <span class="chip accent">补课 P01</span>
+      <span class="chip">插入原因：L02 的 shape / L03 的参数账本</span>
+      <span class="chip">不需要 GPU</span>
+      <span class="chip gold">代码：labs/p01_pytorch_tour.py</span>
+    </div>
+  </header>
+
+  <div class="note insight">
+    <span class="label">这一课的产出</span>
+    <p>你会跑通 <code>labs/p01_pytorch_tour.py</code> 的六段输出，并能手写一个最小训练循环：<strong>Embedding → Linear → softmax / cross_entropy → backward → optimizer.step</strong>。学完能解释 MiniMind 里最常见的三种形状——<code>(1, 27)</code>、<code>(1, 27, 768)</code>、<code>(1, 27, 6400)</code>——分别从哪里来、下一步去哪里。</p>
+  </div>
+
+  <nav class="toc" aria-label="本课目录">
+    <p class="toc-title">本课路线</p>
+    <ol>
+      <li><a href="#run">先跑：六段最小实验</a></li>
+      <li><a href="#tensor">张量：值、形状、dtype、device</a></li>
+      <li><a href="#layers">Embedding 与 Linear：查表和矩阵乘</a></li>
+      <li><a href="#loss">Softmax、交叉熵与 -100</a></li>
+      <li><a href="#autograd">自动求导：一次参数更新的四步</a></li>
+      <li><a href="#nograd">no_grad、train/eval：推理模式</a></li>
+      <li><a href="#minimind">回到 MiniMind：形状全图、小测与下一步</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="run"><span class="h-num">01</span>先跑：六段最小实验</h2>
+  <p>这一课不需要 MiniMind 模型，也不需要 GPU。在<strong>工作区根目录</strong>运行：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>labs/p01_pytorch_tour.py</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\p01_pytorch_tour.py</code></pre>
+  </div>
+  <p>脚本只有六段，每段都对应后面的一节。建议先运行一遍，看到真实输出后再往下读；卡住的地方随时回来对照数字。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>段</th><th>你会在输出里看到</th><th>对应小节</th></tr></thead>
+      <tbody>
+        <tr><td class="num">1</td><td><code>input_ids</code> 的 <code>shape: (1, 5)</code> 与 <code>dtype</code></td><td><a href="#tensor">张量</a></td></tr>
+        <tr><td class="num">2</td><td><code>embedding(input_ids): (1, 5) -&gt; (1, 5, 768)</code></td><td><a href="#layers">Embedding 与 Linear</a></td></tr>
+        <tr><td class="num">3</td><td><code>lm_head</code> 把 <code>(1, 27, 768)</code> 变成 <code>(1, 27, 6400)</code></td><td><a href="#layers">Embedding 与 Linear</a></td></tr>
+        <tr><td class="num">4</td><td><code>softmax</code>、<code>cross_entropy</code> 与 <code>-100</code> 被忽略</td><td><a href="#loss">损失</a></td></tr>
+        <tr><td class="num">5</td><td><code>grad shape</code>、loss 从 <code>0.9869</code> 降到 <code>0.1236</code></td><td><a href="#autograd">自动求导</a></td></tr>
+        <tr><td class="num">6</td><td>用随机权重把 MiniMind 的形状流走一遍</td><td><a href="#minimind">回到 MiniMind</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="tensor"><span class="h-num">02</span>张量：值、形状、dtype、device</h2>
+  <p>先看脚本第 1 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 1 段</span>input_ids: [[1, 832, 311, 234, 565]]
+shape: (1, 5) | dtype: torch.int64 | device: cpu
+input_ids[0, 0]: 1
+input_ids[:, 1:3]: [[832, 311]] shape: (1, 2)</div>
+
+  <p>PyTorch 的 <strong>Tensor（张量）</strong>就是「多维数字表格 + 形状 + 数据类型 + 所在设备」。读代码时，先看这四个东西：</p>
+  <ul>
+    <li><strong>shape（形状）</strong>：每个维度有多长。<code>(1, 5)</code> 表示「1 条序列、5 个 token 位置」；再往后会有 <code>(1, 5, 768)</code>：多出来的 <code>768</code> 是每个位置的隐藏向量维度。MiniMind 默认 batch 维在最前面。</li>
+    <li><strong>dtype（数据类型）</strong>：token 编号用整数（<code>torch.int64</code>，代码里常写 <code>torch.long</code>），因为 Embedding 要拿它当下标；权重、logits 用浮点数（CPU 常用 <code>float32</code>，GPU 训练常用 <code>bfloat16</code>/<code>float16</code>）。类型不对，PyTorch 会报错。</li>
+    <li><strong>device（设备）</strong>：<code>cpu</code> 或 <code>cuda:0</code>。模型和输入必须在同一设备上，否则报错；所以代码里会出现 <code>model.to(device)</code> 和 <code>tensor.to(device)</code>。</li>
+    <li><strong>索引与切片</strong>：<code>input_ids[0, 0]</code> 取第 0 条序列的第 0 个 token，结果是标量；<code>input_ids[:, 1:3]</code> 取所有序列的第 1、2 个位置，形状仍是 <code>(1, 2)</code>——切片不会把维度自动压扁。</li>
+  </ul>
+
+  <div class="note insight">
+    <span class="label">看到一个张量，先问 shape</span>
+    <p>读 MiniMind 源码时，最常做的动作不是算数字，而是<strong>在草稿纸上写每一站的 shape</strong>。只要 shape 对得上，绝大多数代码你就能猜到它在干什么；报错里出现 <code>shapes cannot be multiplied</code> 时，也是先检查相邻两个矩阵的最后一个、倒数第二个维度。</p>
+  </div>
+
+  <h2 id="layers"><span class="h-num">03</span>Embedding 与 Linear：查表和矩阵乘</h2>
+  <p>脚本第 2、3 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 2–3 段</span>embedding.weight shape: (6400, 768) | params: 4915200
+embedding(input_ids): (1, 5) -&gt; (1, 5, 768)
+
+linear.weight shape [out_features, in_features]: (3, 4)
+linear.bias shape: (3,)
+x [1,4] -&gt; linear -&gt; y [1,3]: (1, 3) | matches x @ W.T + b: True
+MiniMind lm_head weight shape: (6400, 768) | params: 4915200
+hidden [1,27,768] -&gt; lm_head -&gt; logits: (1, 27, 6400)</div>
+
+  <h3>2.1 Embedding：按编号查一张可学习的表</h3>
+  <p><code>nn.Embedding(6400, 768)</code> 本质上就是一张 <code>[6400, 768]</code> 的二维表，每个 token 编号对应其中一行。输入 <code>input_ids</code> 的形状是 <code>(1, 5)</code>，输出把每个整数替换成对应的 768 维向量，所以形状变成 <code>(1, 5, 768)</code>。</p>
+  <ul>
+    <li>编号本身不参与乘法：<code>565</code> 只用来选第 565 行，而不是把「565」这个数乘进向量里。</li>
+    <li>参数量 = <code>6400 × 768 = 4,915,200</code>，约 4.92M。这些向量一开始是随机初始化，训练过程中通过反向传播被更新。</li>
+    <li>输入必须是整数类型（通常 <code>torch.long</code>），而且每个编号必须在 <code>[0, 6399]</code> 范围内。</li>
+  </ul>
+
+  <h3>2.2 Linear：每个输出特征都是输入特征的加权和</h3>
+  <p><code>nn.Linear(in_features, out_features)</code> 做的是：</p>
+  <div class="note">
+    <span class="label">公式</span>
+    <p><code>y = x @ W.T + b</code>，其中 <code>W</code> 的形状是 <code>[out_features, in_features]</code>，<code>b</code> 的形状是 <code>[out_features]</code>（没有偏置时可省略）。</p>
+  </div>
+  <p>脚本里 <code>nn.Linear(4, 3)</code> 的权重是 <code>(3, 4)</code>：有 3 个输出神经元，每个神经元有 4 个权重。输入 <code>x</code> 是 <code>(1, 4)</code>，乘 <code>W.T</code>（<code>(4, 3)</code>）后得到 <code>(1, 3)</code>。脚本手工算了一遍 <code>x @ linear.weight.T + linear.bias</code>，与 <code>linear(x)</code> 完全一致。</p>
+  <p>Linear 可以作用在任意多的前导维度上：MiniMind 的 <code>lm_head = nn.Linear(768, 6400)</code> 权重是 <code>(6400, 768)</code>，把 <code>hidden [1, 27, 768]</code> 的最后一维 <code>768</code> 换成 <code>6400</code>，得到 <code>[1, 27, 6400]</code>。这就是第 1 课里每个位置 6400 个 logits 的来源——<strong>每一个位置都独立经过同一个 Linear，得到词表里每个候选 token 的分数。</strong></p>
+
+  <div class="note action">
+    <span class="label">顺手对一下 MiniMind 源码</span>
+    <p><code>model_minimind.py</code> 里大量出现 <code>nn.Linear(..., bias=False)</code>：没有偏置。你可以把 <code>lm_head</code> 想成 <code>hidden [B, T, 768] @ W.T [768, 6400] → logits [B, T, 6400]</code>。另外，真实 MiniMind 里 <code>lm_head.weight</code> 和 <code>embed_tokens.weight</code> 是同一份权重（权重绑定），所以那 4.915M 参数只算一次；第 3 课会数清整个 63.91M。</p>
+  </div>
+
+  <h2 id="loss"><span class="h-num">04</span>Softmax、交叉熵与 -100：loss 怎么来</h2>
+  <p>脚本第 4 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 4 段</span>logits [2,1,0] -&gt; softmax: [[0.6652, 0.2447, 0.09]] | sum: 1.0
+target is id 0: cross_entropy = 0.4076 | manual -log p[0] = 0.4076
+targets [-100, 2]: loss = 0.7679 | equals using only row 1: True</div>
+
+  <ul>
+    <li><code>F.softmax(logits, dim=-1)</code>：沿最后一个维度把原始分数变成概率，样本里 <code>[2, 1, 0]</code> 变成 <code>[0.6652, 0.2447, 0.09]</code>，和为 1。为什么取指数？前面的追问里讲过：要非负、单调、并且把「分数差」变成「概率比」；这里记住<strong>一定要写 <code>dim=-1</code></strong>，否则可能把 batch 或序列维归一化了。</li>
+    <li><code>F.cross_entropy(logits, target)</code>：输入是<strong>未归一化的 logits</strong>，不是 softmax 后的概率；内部会先做 log-softmax，再取正确类别的负对数概率。所以 <code>cross_entropy([2,1,0], target=0)</code> 正好等于 <code>-log(0.6652) = 0.4076</code>。训练时不要先自己 softmax 再传给 <code>cross_entropy</code>，那会重复归一化。</li>
+    <li><strong>target 是整数编号，不是 one-hot</strong>：形状是 <code>[N]</code>，每个样本给一个正确类别的 id。语言模型里正确类别就是「真实的下一个 token id」。</li>
+    <li><code>ignore_index=-100</code>：target 为 <code>-100</code> 的位置不参与 loss。所以 <code>[1.0, 2.0, 0.5]</code> 配 <code>-100</code>、<code>[0.1, 0.2, 0.7]</code> 配 <code>2</code> 时，loss 和「只算第二行」完全相等。这就是第 2 课里 <code>user</code> 段被标成 <code>-100</code> 后不参与训练的机制。</li>
+  </ul>
+
+  <div class="note warn">
+    <span class="label">一个常考的数字感</span>
+    <p>3 分类随机猜的交叉熵约是 <code>ln 3 ≈ 1.099</code>；如果模型给正确类别的概率越高，loss 越接近 0。训练时看到的 loss 从 1 点几往下降，本质上是在让「正确 token 的概率」上升。第 8 课会看到 MiniMind 的预训练 loss 怎么随 step 下降。</p>
+  </div>
+
+  <h2 id="autograd"><span class="h-num">05</span>自动求导：一次参数更新的四步</h2>
+  <p>脚本第 5 段先手动做了一次前向、反向，再跑了 200 步训练：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 5 段</span>model.weight.requires_grad: True | loss.requires_grad: True
+loss.grad_fn: NllLossBackward0
+model.weight.grad shape: (3, 2) | grad norm: 0.443
+loss trace (step, loss): [(0, 0.9869), (10, 0.7643), (50, 0.3823), (100, 0.2285), (200, 0.1236)]</div>
+
+  <p>这 200 步每一轮都重复同一套四步。把它背下来，MiniMind 的所有训练脚本都是这个骨架加更多工程细节：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>训练循环的最小骨架</span><span>labs/p01_pytorch_tour.py · 节选</span></div>
+<pre><code>logits = model(features)               # 1. 前向：用当前权重的预测
+loss = F.cross_entropy(logits, labels) #    算损失：预测和目标差多少
+optimizer.zero_grad()                  # 2. 清掉上一步残留的梯度
+loss.backward()                        # 3. 反向传播：对每个参数求梯度
+optimizer.step()                       # 4. 优化器用梯度更新参数</code></pre>
+  </div>
+
+  <ul>
+    <li><strong><code>requires_grad=True</code></strong>：模型的权重默认需要梯度；你对输入做的运算会被记录成一张计算图，所以 <code>loss</code> 身上有 <code>grad_fn</code>（这里是 <code>NllLossBackward0</code>）。</li>
+    <li><strong><code>loss.backward()</code></strong>：从标量 loss 出发，沿计算图反向应用链式法则，把「loss 对每个参数的偏导」填进对应参数的 <code>.grad</code>。所以 <code>model.weight.grad</code> 的形状和 <code>model.weight</code> 一样，都是 <code>(3, 2)</code>。</li>
+    <li><strong><code>optimizer.zero_grad()</code></strong>：PyTorch 默认会把新梯度累加到旧梯度上；每一步训练前清零，保证这一步只用这一步的梯度。MiniMind 里对应 <code>optimizer.zero_grad(set_to_none=True)</code>。</li>
+    <li><strong><code>optimizer.step()</code></strong>：优化器持有参数的引用，按 <code>.grad</code> 调整权重。最小例子里用的是 SGD；MiniMind 用 AdamW，还会加余弦学习率、梯度累积、梯度裁剪、混合精度等。这些属于「怎么把这一步做得更稳更快」，第 8 课再展开。</li>
+    <li>为什么 loss 必须是标量？<code>backward()</code> 默认从标量开始反向传播；<code>cross_entropy</code> 默认把 batch 内所有样本平均成一个数。若要对非标量调用 <code>backward()</code>，必须给 <code>gradient</code> 参数，这是另一个话题，本课不需要。</li>
+  </ul>
+
+  <h2 id="nograd"><span class="h-num">06</span>no_grad、train/eval：推理模式</h2>
+  <div class="output"><span class="out-label">实测输出 · 第 5 段末尾</span>inside torch.no_grad(): output.requires_grad = False
+model.train() -&gt; model.training = True
+model.eval()  -&gt; model.training = False</div>
+
+  <ul>
+    <li><strong><code>with torch.no_grad():</code></strong>：里面的运算不记录计算图、不追踪梯度，输出 <code>requires_grad=False</code>。推理时没有反向传播，这样能省显存、也更快。MiniMind 的 <code>generate</code> 用的是更严格的 <code>@torch.inference_mode()</code> 装饰器，作用类似。</li>
+    <li><strong><code>model.eval()</code></strong>：把模块切到评估模式，关闭 dropout 的随机丢弃、让归一化层使用运行统计量；它<strong>不会</strong>自动关闭梯度，所以推理时通常和 <code>torch.no_grad()</code> 一起用。训练时用 <code>model.train()</code> 切回来。</li>
+    <li>一个常见 bug：推理时忘了 <code>model.eval()</code> 或忘了 <code>no_grad</code>，导致输出带随机性或者白占显存。MiniMind 的 <code>eval_llm.py</code> 在加载模型后调用 <code>.eval()</code>，生成循环在 <code>@torch.inference_mode()</code> 里执行。</li>
+  </ul>
+
+  <h2 id="minimind"><span class="h-num">07</span>回到 MiniMind：形状全图、小测与下一步</h2>
+  <p>脚本最后一段用随机权重把 MiniMind 的形状流走了一遍：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 6 段</span>token_ids [1,5] -&gt; embedding (1, 5, 768) -&gt; lm_head (1, 5, 6400)
+last position logits [1,6400] -&gt; softmax probs: (1, 6400) | sum: 1.0
+argmax next token id (untrained/random): 1343
+parameters: embedding 4915200 + lm_head 4915200 = 9830400</div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>步骤</th><th>代码（简化）</th><th>形状</th><th>含义</th></tr></thead>
+      <tbody>
+        <tr><td>输入</td><td><code>input_ids</code></td><td class="num">(1, T)</td><td>1 条序列，T 个 token 编号</td></tr>
+        <tr><td>查表</td><td><code>embedding(input_ids)</code></td><td class="num">(1, T, 768)</td><td>每个 token 变成 768 维向量</td></tr>
+        <tr><td>8 层 Block</td><td><code>hidden = block(...)</code></td><td class="num">(1, T, 768)</td><td>形状不变，内容被上下文更新（L03–L06）</td></tr>
+        <tr><td>输出投影</td><td><code>lm_head(hidden)</code></td><td class="num">(1, T, 6400)</td><td>每个位置对 6400 个 token 打分</td></tr>
+        <tr><td>取最后位置</td><td><code>logits[:, -1, :]</code></td><td class="num">(1, 6400)</td><td>推理时只用它预测下一个 token</td></tr>
+        <tr><td>概率</td><td><code>softmax(..., dim=-1)</code></td><td class="num">(1, 6400)</td><td>总和为 1</td></tr>
+        <tr><td>训练损失</td><td><code>cross_entropy(logits, labels)</code></td><td class="num">标量</td><td>每个位置都要预测下一个 token（L08）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>两个提醒：第一，脚本里 embedding 和 lm_head 是两张独立的随机表，所以参数相加是 9.83M；真实 MiniMind 把它们绑定成同一张表，只算 4.915M。第二，这里用随机权重，<code>argmax=1343</code> 是随机结果，没有任何语义——它只是让你看到「形状和选择过程已经跑通」。</p>
+
+  <div class="try">
+    <span class="tag">动手实验 · 读懂一次真实报错</span>
+    <h3>把 <code>Linear(4, 3)</code> 喂一个最后一维为 5 的输入</h3>
+    <p>在<strong>工作区根目录</strong>运行下面这条命令，先自己读报错，再判断是哪两个维度对不上：</p>
+    <div class="code">
+      <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>shape mismatch</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> -c "import torch, torch.nn as nn; nn.Linear(4, 3)(torch.randn(1, 5))"</code></pre>
+    </div>
+    <details>
+      <summary>看完报错再展开：怎么改？</summary>
+      <p>报错会提示两个矩阵的形状 <code>(1, 5)</code> 和 <code>(4, 3)</code>（即 <code>W.T</code>）不能相乘：输入的最后一维是 5，Linear 期望的输入维是 4。改法二选一：把输入换成 <code>torch.randn(1, 4)</code>，或者把层改成 <code>nn.Linear(5, 3)</code>。以后看到矩阵乘法报错，先做同一件事：写下相邻两边的最后/倒数第二维。</p>
+    </details>
+  </div>
+
+  <p>不翻上面的内容，独立作答。选完立即有反馈，四题都答完显示最终结果。</p>
+
+  <div class="quiz" data-quiz-id="p01-check" data-perfect="全对：你已经能读懂 MiniMind 的基本张量操作和训练循环了。" data-retry="回到对应小节，对照脚本输出再核对一遍，然后点「重做」。">
+    <div class="quiz-head">
+      <span class="quiz-kicker">Retrieval · 4 questions</span>
+      <h2>补课 P01 · 检查理解</h2>
+      <p>四题都答完才会显示最终结果；错哪题，就回到对应小节再看一眼。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="b">
+      <p class="q-text"><span class="q-num">01</span>在 PyTorch 里，<code>nn.Linear(4, 3)</code> 的权重矩阵形状是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">(4, 3)</button>
+        <button class="quiz-option" data-choice="b">(3, 4)</button>
+        <button class="quiz-option" data-choice="c">(4, 4)</button>
+        <button class="quiz-option" data-choice="d">(3, 3)</button>
+      </div>
+      <p class="quiz-explain" hidden><code>nn.Linear(in_features, out_features)</code> 的 <code>weight</code> 形状是 <code>[out_features, in_features]</code>，计算 <code>x @ weight.T + bias</code>，所以输入 <code>[1,4]</code> 得到输出 <code>[1,3]</code>。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="c">
+      <p class="q-text"><span class="q-num">02</span>在 MiniMind 里，<code>nn.Embedding</code> 的作用是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">把向量压成标量</button>
+        <button class="quiz-option" data-choice="b">计算注意力权重</button>
+        <button class="quiz-option" data-choice="c">按编号查向量表</button>
+        <button class="quiz-option" data-choice="d">更新学习率数值</button>
+      </div>
+      <p class="quiz-explain" hidden><code>nn.Embedding(6400, 768)</code> 的权重是一张 <code>[6400, 768]</code> 的表；输入 token 编号，返回对应的 768 维向量。编号只用于选行，不参与乘法。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="a">
+      <p class="q-text"><span class="q-num">03</span>一次训练更新通常按什么顺序执行？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">zero_grad → backward → step</button>
+        <button class="quiz-option" data-choice="b">backward → zero_grad → step</button>
+        <button class="quiz-option" data-choice="c">step → backward → zero_grad</button>
+        <button class="quiz-option" data-choice="d">zero_grad → step → backward</button>
+      </div>
+      <p class="quiz-explain" hidden>先 <code>zero_grad()</code> 清掉旧梯度，再 <code>backward()</code> 计算当前梯度，最后 <code>step()</code> 用梯度更新参数；下一步循环再清零。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="d">
+      <p class="q-text"><span class="q-num">04</span><code>with torch.no_grad():</code> 主要用于什么场景？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">反向传播算梯度</button>
+        <button class="quiz-option" data-choice="b">更新模型权重值</button>
+        <button class="quiz-option" data-choice="c">重置优化器状态</button>
+        <button class="quiz-option" data-choice="d">前向推理不建图</button>
+      </div>
+      <p class="quiz-explain" hidden><code>no_grad</code> 让运算不记录计算图、不追踪梯度，适合推理；更新权重仍需要 <code>backward()</code> 和 <code>optimizer.step()</code>，<code>model.eval()</code> 也不等于关闭梯度。</p>
+    </div>
+
+    <div class="quiz-footer">
+      <span class="quiz-result" aria-live="polite"></span>
+      <span class="quiz-score">答对 0 / 4</span>
+      <button class="quiz-reset" type="button">重做</button>
+    </div>
+  </div>
+
+  <section class="recall" aria-label="离堂回忆">
+    <span class="label">离堂回忆 · 先别翻上面</span>
+    <h2>用 30 秒讲清一条数据怎样变成一次更新</h2>
+    <p>向自己（或者直接在对话里告诉我）解释：<code>input_ids [1, 5]</code> 怎样一步步变成 loss，再变成更新后的权重？请至少用上这些词中的五个：<strong>shape、embedding、Linear、logits、softmax、cross-entropy、backward、optimizer.step、no_grad</strong>。</p>
+    <p>再回答两个小问题：<strong>为什么 <code>Linear</code> 的权重是 <code>[out, in]</code>，而公式里要用 <code>W.T</code>？</strong> 以及 <strong>为什么推理时用 <code>torch.no_grad()</code>，训练时不能用？</strong></p>
+  </section>
+
+  <div class="note source">
+    <span class="label">首选主源阅读 · 读完再回来</span>
+    <p><strong>官方教程（第一优先）</strong>：PyTorch 的 <a href="https://pytorch.org/tutorials/beginner/basics/intro.html">Learn the Basics</a> 系列。只看三节就够：<em>Tensors</em>、<em>Autograd</em>、<em>Optimizing Model Parameters</em>，与本课六段一一对应。遇到细节 API 直接查 <a href="https://pytorch.org/docs/stable/index.html">PyTorch 官方文档</a>。</p>
+    <p><strong>回到仓库</strong>：读 <a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a> 的 <code>MiniMindForCausalLM.__init__</code> 与 <code>forward</code>（约 239–258 行），试着找出 <code>embed_tokens</code>、<code>lm_head</code>、<code>F.cross_entropy</code>、<code>ignore_index=-100</code>，确认你能把本课的六段和这些代码对上。术语查 <a href="../reference/glossary.html">术语表</a>，路线查 <a href="../reference/course-map.html">课程地图</a>。</p>
+  </div>
+
+  <div class="note action">
+    <span class="label">补完回主线</span>
+    <p>P01 是插入课：现在回到你插入它的地方——<strong><a href="./0002-tokenizer-and-chat-template.html">L02 · Tokenizer 与对话模板</a></strong>。重新看一遍第 1 节的 <code>input_ids</code>、第 4 节的 <code>labels</code> 输出，你会发现已经能说出每个形状和 <code>-100</code> 的来历。</p>
+    <p>完成后回复「继续 L03」，我们进入主线 <strong>L03 · 模型骨架与参数账本</strong>；如果对 backward 的数学（链式法则）或优化器还想再深一点，可以对我说「插入 P04」或「插入 P06」。</p>
+  </div>
+
+  <nav class="lesson-nav" aria-label="课程导航">
+    <a class="nav-card" href="./0002-tokenizer-and-chat-template.html">
+      <span class="nk">← 回到插入点</span>
+      <strong>L02 · Tokenizer 与对话模板</strong>
+    </a>
+    <a class="nav-card next" href="../reference/course-map.html">
+      <span class="nk">看路线 →</span>
+      <strong>课程地图：L03 与其余 P 系列补课</strong>
+    </a>
+  </nav>
+
+  <div class="ask-teacher">
+    <span class="label">我是你的老师，随时打断</span>
+    <p>如果哪一步卡住，直接问我，不用先组织得很完整。比如：「为什么 <code>cross_entropy</code> 不能先 softmax？」「<code>backward()</code> 到底是怎么算的？」「<code>grad</code> 为什么要和参数同形状？」「GPU 上为什么要 <code>.to(device)</code>？」我会先补这一小块，再带你回主线。</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 按需补课 P01</span>
+    <span><a href="../reference/course-map.html">课程地图</a> · <a href="../reference/glossary.html">术语表</a> · <a href="./0002-tokenizer-and-chat-template.html">回到 L02</a></span>
+  </footer>
+</div>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/code-copy.js"></script>
+</body>
+</html>

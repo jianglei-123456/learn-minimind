@@ -6,6 +6,8 @@
   主教材。README 覆盖模型结构、数据格式、Pretrain/SFT/蒸馏/LoRA/DPO/PPO/GRPO/CISPO/Agentic RL 与部署；代码全部原生 PyTorch。适用：几乎每课的主源。
 - [Code: `model/model_minimind.py`](https://github.com/jingyaogong/minimind/blob/master/model/model_minimind.py)
   模型唯一真相源：RMSNorm、RoPE/YaRN、Attention（含 GQA/QK-Norm/KV Cache）、SwiGLU、MoE、CausalLM 与 `generate`。适用：L03–L07。
+- [Docs: PyTorch "Learn the Basics"](https://pytorch.org/tutorials/beginner/basics/intro.html)
+  PyTorch 官方入门教程，只看 Tensors、Autograd、Optimizing Model Parameters 三节即可。适用：P01、L08；细节 API 查 [官方文档](https://pytorch.org/docs/stable/index.html)。
 - [Code: `dataset/lm_dataset.py`](https://github.com/jingyaogong/minimind/blob/master/dataset/lm_dataset.py)
   五种数据集的构造与 mask 规则。适用：L02、L08、L09、L12–L15。
 - [Discussion #611: 模型的 generate 方法说明](https://github.com/jingyaogong/minimind/discussions/611)

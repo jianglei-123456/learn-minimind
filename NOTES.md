@@ -14,7 +14,7 @@
 - 主线课程：`lessons/NNNN-*.html`，编号即顺序；不要跳号，新课编号取最大值 + 1。
 - 路线图：`COURSE.md` 是文本版唯一来源；修改路线时同步更新 `reference/course-map.html`。
 - 术语：新增术语先写入 `reference/glossary.html`，之后课程只用该写法。
-- 依赖池：P01–P11 是「按需插入」的短课，不默认全写；只有当用户卡住或主动要求时才落成 `lessons/` 配套材料。
+- 依赖池：P01–P11 是「按需插入」的短课，不默认全写；只有当用户卡住或主动要求时才落成 `lessons/` 配套材料。P 系列命名 `lessons/pNN-<slug>.html`，配套实验 `labs/pNN_<slug>.py`；页面要有「回到插入点」链接与顶部 PNN 标记。当前 P01 已上线，其余待按需。
 - 学习记录：只有用户展示出真实理解或更正误解后才新增 `learning-records/`，不记录「已看过」。
 - 每课主源：优先用仓库代码 + 原始论文/权威课程；外部链接放在 `RESOURCES.md`。
 - 课程代码框：所有命令/代码块统一用 `.code` 组件（`.code-head` + `<pre><code>`），页面底部必须同时引入 `../assets/quiz.js` 与 `../assets/code-copy.js`，复制按钮由脚本自动添加到右上角，不要在页面里手写按钮或裸 `<pre>`。`.output` 是终端输出展示，不加复制按钮。

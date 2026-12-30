@@ -2,7 +2,7 @@
 
 > 规则：主线共 18 课，每一课是一个**完整能力单元**（一个能独立跑通或讲清的小系统），不是「一个文件一课 / 一个函数一课」。学习时间不计入拆分依据。先跑通，再回头补原理。卡住时在对话里要求「插入 Pxx」即可先补依赖，再回主线。
 >
-> 状态：**L01–L02 已上线**；L03–L18 待开课（学完当前课再写下一课）。P01–P11 为按需插入池，未落成文件。
+> 状态：**L01–L02 已上线**，L03–L18 待开课（学完当前课再写下一课）；按需补课 **P01 已上线**，P02–P11 待按需落成。
 
 ## 主线课程总览
 
@@ -65,7 +65,7 @@ flowchart LR
 
 | 编号 | 按需补充课 | 什么时候插入 | 最小内容 |
 |---|---|---|---|
-| P01 | PyTorch 最小实践 | L01 的 `.shape` 看不懂；L03/L08 读 `nn.Module` 吃力 | 张量创建、shape/dtype/device、矩阵乘法、softmax、`nn.Linear`/`nn.Embedding`、`backward()`、`no_grad` |
+| **P01** | [PyTorch 最小实践](lessons/p01-pytorch-minimum.html) | L01 的 `.shape` 看不懂；L03/L08 读 `nn.Module` 吃力 | 张量创建、shape/dtype/device、矩阵乘法、softmax、`nn.Linear`/`nn.Embedding`、`backward()`、`no_grad` |
 | P02 | 向量、矩阵与线性变换 | L03 参数形状、L04 的 QK^T、L10 的低秩分解发懵 | 点积、矩阵乘法、转置、外积、范数、秩、低秩分解的几何直觉 |
 | P03 | 概率、Softmax 与交叉熵 | L01 logits 变概率、L04 权重、L08 loss、L11 KL、L13 ratio 不清楚 | 条件概率、log、softmax、交叉熵、困惑度、KL、采样与数值稳定 |
 | P04 | 导数、梯度下降与 AdamW | L08 看到 `backward()`、学习率、梯度裁剪、累积步数没感觉 | 导数与链式法则直觉、梯度、SGD → AdamW、学习率与 cosine schedule、梯度裁剪/累积 |
