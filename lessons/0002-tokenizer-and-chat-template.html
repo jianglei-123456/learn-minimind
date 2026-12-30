@@ -133,14 +133,34 @@ selected ids: [(0, '&lt;|endoftext|&gt;'), (1, '&lt;|im_start|&gt;'), (2, '&lt;|
     <li><strong>数字和标点也可能很碎</strong>：<code>6400</code> 不一定是单个 token，可能被拆成 <code> 6</code>、<code>4</code>、<code>00</code> 之类的片段；不要用肉眼猜 token 数。</li>
   </ul>
 
+  <p>这里没有“一个 token 同时对应好几种词”的意思。<strong>每个编号在词表里只对应一条固定的字节串</strong>：<code>5412 → 北京</code>、<code>5640 → 今天</code>、<code>1602 → Hello</code>；把三个编号一起给 <code>decode</code>，结果就是按顺序拼接的 <code>北京今天Hello</code>。Tokenizer 不懂“这是城市 / 时间 / 英文问候”，它只是在按学到的字节片段合并；这些词因为语料里出现得多，才各被合并成了一个 token。</p>
+
   <details>
     <summary>为什么单个 emoji 的每个 token 解码出来像乱码？</summary>
     <p>脚本里 <code>😀</code> 一个字符被切成 3 个 token，逐个 <code>decode([id])</code> 会得到三个 <code>�</code>，但把 3 个 id 合起来 <code>decode(ids)</code> 就能还原 <code>😀</code>。原因是 Byte-level BPE 操作的是字节：一个 emoji 的 UTF-8 编码是 4 个字节，其中一些字节组合成了一个 token，单独的 token 并不构成合法 UTF-8 字符，所以单独解码显示为替换符。这正说明：<strong>token 是模型的字母表单位，不是“字”</strong>。</p>
   </details>
 
   <div class="note warn">
-    <span class="label">实际影响：max_seq_len 的单位是 token</span>
-    <p>仓库里的 <code>max_seq_len</code> 指的是 token 数，不是字符数。README 给的粗略换算是：中文约 <strong>1.5–1.7 字符/token</strong>，英文约 <strong>4–5 字符/token</strong>。所以「15 个中文字符 → 10 个 token」正好落在中文换算区间；配置 768 的截断长度，能放下的中文字符大约是一千出头。第 8 课会看到这个参数怎么生效。</p>
+    <span class="label">预测时可能生成“半个汉字”吗？</span>
+    <p>可能。词表里有字节级 token，一个汉字或 emoji 可能由多个 token 拼成：例如 <code>龘</code> 是 <code>[2519, 282]</code>，<code>😀</code> 是 <code>[4544, 282, 258]</code>。如果模型只生成了前一个 token，或生成的字节拼起来不是合法 UTF-8，单独解码会看到替换符 <code>�</code>；字节凑齐后一起解码就恢复正常，例如 <code>decode([2519, 282]) == '龘'</code>。若模型最终输出的字节序列本身不合法，或生成在半个字符处被截断，最终文本也会带 <code>�</code>。流式显示时是否短暂出现 <code>�</code>，取决于解码器有没有缓冲不完整字节。另外，终端里出现 <code>å¤§</code> 这类“乱码”通常是编码显示问题，不是模型生成了这些字符。</p>
+  </div>
+
+  <div class="note warn">
+    <span class="label">别混：两个 768，以及“上下文长度”</span>
+    <p>上面说 <code>max_seq_len</code> 的单位是 token。仓库预训练默认 340、SFT 默认 768；<strong>SFT 的 768 和 P01 的 <code>hidden_size=768</code> 只是数字碰巧一样，没有关系</strong>：前者是每条训练样本的 token 长度，后者是每个 token 向量的宽度。几个容易混的“长度”放在一起看：</p>
+    <div class="table-wrap">
+      <table>
+        <thead><tr><th>名字</th><th>默认值</th><th>在哪里</th><th>含义</th></tr></thead>
+        <tbody>
+          <tr><td><code>hidden_size</code></td><td class="num">768</td><td><code>MiniMindConfig</code></td><td>每个 token 向量的宽度（P01 的 768）</td></tr>
+          <tr><td>SFT <code>max_seq_len</code></td><td class="num">768</td><td><code>train_full_sft.py</code> / <code>SFTDataset</code></td><td>每条 SFT 样本截断 / 填充到的 token 数</td></tr>
+          <tr><td>预训练 <code>max_seq_len</code></td><td class="num">340</td><td><code>train_pretrain.py</code> / <code>PretrainDataset</code></td><td>预训练每条样本的窗口 token 数；mini 数据 README 建议可设约 768</td></tr>
+          <tr><td><code>max_position_embeddings</code></td><td class="num">32768</td><td><code>MiniMindConfig</code></td><td>位置编码 / RoPE 的容量上限，不等于训练过或擅长 32k</td></tr>
+          <tr><td><code>--max_new_tokens</code></td><td class="num">8192</td><td><code>eval_llm.py</code></td><td>生成新 token 的数量上限，不是能力保证</td></tr>
+        </tbody>
+      </table>
+    </div>
+    <p>在代码里，<code>SFTDataset.__getitem__</code> 会把模板 token 序列截到 <code>max_length</code>，不够的用 pad 补到 <code>max_length</code>；所以超出 768 的对话尾部会被截掉，短样本要 padding。对 SFT 这个阶段来说，768 就是它一次看到的训练上下文长度；但不要把它当成模型永久的能力上限——推理时 <code>eval_llm.py</code> 可以生成超过训练窗口的长度，效果却受训练分布限制。第 4、7 课讲 YaRN 时会再区分“位置编码能算”与“模型真的做得好”。</p>
   </div>
 
   <h2 id="template"><span class="h-num">04</span>对话模板：角色边界写在字符串里</h2>
