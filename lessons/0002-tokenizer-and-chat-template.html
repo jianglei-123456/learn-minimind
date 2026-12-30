@@ -1,0 +1,433 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>第 2 课 · Tokenizer 与对话模板</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="../reference/course-map.html">课程地图</a>
+      <a href="../reference/glossary.html">术语表</a>
+      <a href="./0001-run-minimind-inference.html">第 1 课</a>
+      <a href="./0002-tokenizer-and-chat-template.html">第 2 课</a>
+    </nav>
+  </header>
+
+  <header class="hero">
+    <p class="eyebrow">Lesson 02 · Stage 1 · 看懂模型</p>
+    <h1>Tokenizer 与对话模板</h1>
+    <div class="hero-rule"></div>
+    <p class="subtitle">模型不读 Python 列表，也不直接读文字，它只读一串 token 编号。本课走通「消息列表 → 带角色边界的字符串 → token 编号 → 哪些位置参与训练」这条输入流水线。</p>
+    <div class="chips">
+      <span class="chip accent">主线 L02</span>
+      <span class="chip">前置：L01</span>
+      <span class="chip">卡住可插入 P01</span>
+      <span class="chip gold">代码：tokenizer_config.json · train_tokenizer.py · lm_dataset.py</span>
+    </div>
+  </header>
+
+  <div class="note insight">
+    <span class="label">这一课的产出</span>
+    <p>你会跑通 <code>labs/lesson02_tokenizer.py</code> 的四段输出：<strong>6400 词表、BPE 切分、单轮/多轮/工具模板、assistant-only 标签边界</strong>。结束时，你应该能不看笔记解释：为什么 <code>user</code> 是两个 token、为什么「一句话」不是一个 token，以及 <code>&lt;|im_start|&gt;</code> 和 <code>&lt;think&gt;</code> 到底在做什么。</p>
+  </div>
+
+  <nav class="toc" aria-label="本课目录">
+    <p class="toc-title">本课路线</p>
+    <ol>
+      <li><a href="#run">先跑：把一条消息翻译成编号</a></li>
+      <li><a href="#vocab">词表里有什么：6400 个 token 与 36 个特殊标记</a></li>
+      <li><a href="#bpe">BPE：为什么 token 不等于字或词</a></li>
+      <li><a href="#template">对话模板：角色边界写在字符串里</a></li>
+      <li><a href="#mask">边界为什么重要：哪些 token 才算 loss</a></li>
+      <li><a href="#retrain">要不要自己重训 tokenizer？</a></li>
+      <li><a href="#practice">动手、检索小测与下一步</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="run"><span class="h-num">01</span>先跑：把一条消息翻译成编号</h2>
+  <p>第 1 课里，我们只看到 <code>input_ids</code> 是一个 <code>(1, 27)</code> 的张量。它里面的 27 个数字从哪来？从这一课的主角——<a href="../reference/glossary.html#tokenizer">Tokenizer</a> 和<a href="../reference/glossary.html#chat-template">对话模板</a>——来。</p>
+  <p>在<strong>工作区根目录</strong>运行这一课的小实验：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>labs/lesson02_tokenizer.py</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\lesson02_tokenizer.py</code></pre>
+  </div>
+
+  <p>脚本会打印四段内容。先看第 2 段里的一条输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 节选</span>text: '用一句话解释什么是大语言模型。'
+  chars=15  tokens=10  round_trip=True
+  ids:    [368, 349, 4803, 2093, 1403, 357, 565, 1282, 1135, 302]
+  pieces: ['用', '一', '句话', '解释', '什么', '是', '大', '语言', '模型', '。']</div>
+
+  <p>三个观察：</p>
+  <ul>
+    <li><strong>15 个字符变成了 10 个 token</strong>，不是 15 个，也不是 1 个；<code>chars</code> 和 <code>tokens</code> 是两种不同的长度单位。</li>
+    <li><code>round_trip=True</code>：<code>decode(encode(text))</code> 能还原原文。Tokenizer 必须可逆，否则模型生成的文本无法还原。</li>
+    <li>这 10 个 id 拼起来，就是第 1 课里那句提示词（去掉了模板标记）的 token 序列；接下来我们加上模板，回到 27 个 token。</li>
+  </ul>
+
+  <h2 id="vocab"><span class="h-num">02</span>词表里有什么：6400 个 token 与 36 个特殊标记</h2>
+  <p>脚本第 1 段给出词表的全貌：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 1 段</span>vocab size: 6400
+bos: '&lt;|im_start|&gt;' (1)
+eos: '&lt;|im_end|&gt;' (2)
+pad: '&lt;|endoftext|&gt;' (0)
+added/special tokens: 36
+selected ids: [(0, '&lt;|endoftext|&gt;'), (1, '&lt;|im_start|&gt;'), (2, '&lt;|im_end|&gt;'), (21, '&lt;tool_call&gt;'), (22, '&lt;/tool_call&gt;'), (23, '&lt;tool_response&gt;'), (24, '&lt;/tool_response&gt;'), (25, '&lt;think&gt;'), (26, '&lt;/think&gt;'), (27, '&lt;|buffer1|&gt;'), (35, '&lt;|buffer9|&gt;')]</div>
+
+  <p>6400 个位置分成两部分：<strong>前 36 个是从未被 BPE 拆开的特殊/预留 token</strong>，剩下 6364 个是 BPE 学出来的普通子词。你在模板和工具调用里反复看到的关键标记，全都在前 36 个里：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>编号</th><th>token</th><th>作用</th></tr></thead>
+      <tbody>
+        <tr><td class="num">0</td><td><code>&lt;|endoftext|&gt;</code></td><td>padding 标记；预训练里也用作文本结束</td></tr>
+        <tr><td class="num">1</td><td><code>&lt;|im_start|&gt;</code></td><td>一条消息开始；同时是 tokenizer 的 BOS</td></tr>
+        <tr><td class="num">2</td><td><code>&lt;|im_end|&gt;</code></td><td>一条消息结束；同时是 EOS，模型输出它就停止生成</td></tr>
+        <tr><td class="num">3–20</td><td>视觉 / 音频 / TTS 标记</td><td>为多模态、语音分支预留；主线纯文本训练不使用</td></tr>
+        <tr><td class="num">21–24</td><td><code>&lt;tool_call&gt;</code> 等</td><td>包住一次工具调用与工具返回</td></tr>
+        <tr><td class="num">25–26</td><td><code>&lt;think&gt;</code> / <code>&lt;/think&gt;</code></td><td>自适应思考块的开、闭标记</td></tr>
+        <tr><td class="num">27–35</td><td><code>&lt;|buffer1|&gt;</code> … <code>&lt;|buffer9|&gt;</code></td><td>预留扩展位，当前为空占位</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>你可以在 <code>minimind/model/tokenizer.json</code>（或下载目录里的 <code>minimind-3/tokenizer.json</code>）看到完整的 6400 条映射。不过其中的普通中文 token 以 ByteLevel 字节形式保存，肉眼看起来可能是 <code>å¤§</code> 这样的串。读它最舒服的方式不是看 JSON，而是让 tokenizer 帮你解码：<code>tokenizer.decode([565])</code> 才会显示成 <code>大</code>。</p>
+
+  <div class="note insight">
+    <span class="label">特殊 token 是“原子”</span>
+    <p>模板字符串里的 <code>&lt;|im_start|&gt;</code> 会被 tokenizer 整体识别成一个编号 <code>1</code>，而不是 <code>&lt;</code>、<code>|</code>、<code>i</code>、<code>m</code>…… 一串普通字符；<code>thinking</code> 同理对应一个编号 <code>25</code>。这些编号在模型里各有自己的 embedding 向量，参与注意力和输出，不会和普通文字混在一起。</p>
+  </div>
+
+  <h2 id="bpe"><span class="h-num">03</span>BPE：为什么 token 不等于字或词</h2>
+  <p>MiniMind 的 Tokenizer 是 <a href="../reference/glossary.html#bpe"><strong>Byte-level BPE</strong></a>：先看字节，再按频率合并。过程可以压缩成三步：</p>
+  <ol>
+    <li><strong>从字节出发</strong>：任何文本先变成 UTF-8 字节，每个字节都有一个基础 token（共 256 个）。</li>
+    <li><strong>高频相邻对合并</strong>：在训练语料上反复统计「哪对相邻 token 最常一起出现」，把它合并成一个新 token，加入词表。</li>
+    <li><strong>到 6400 停</strong>：重复几千次合并，词表达到 6400 个位置（含 36 个特殊 token）；之后新文本就按这套合并规则切分。</li>
+  </ol>
+
+  <p>所以 token 的边界取决于「训练语料里这个片段常不常见」，不是按字，也不是按词。实验脚本里的四组对比很直观：</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>输入文本</th><th>字符数</th><th>token 数</th><th>token 切分</th></tr></thead>
+      <tbody>
+        <tr><td>用一句话解释什么是大语言模型。</td><td class="num">15</td><td class="num">10</td><td><code>用 / 一 / 句话 / 解释 / 什么 / 是 / 大 / 语言 / 模型 / 。</code></td></tr>
+        <tr><td>北京今天天气怎么样？</td><td class="num">10</td><td class="num">6</td><td><code>北京 / 今天 / 天气 / 怎么 / 样 / ？</code></td></tr>
+        <tr><td>unbelievable tokenization</td><td class="num">25</td><td class="num">10</td><td><code>un / b / el / ie / v / able / [空格]to / k / en / ization</code></td></tr>
+        <tr><td>Hello, 世界!</td><td class="num">10</td><td class="num">5</td><td><code>Hello / , / [空格] / 世界 / !</code></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>从这四条里读出四件事：</p>
+  <ul>
+    <li><strong>常见片段被合并</strong>：<code>北京</code>、<code>今天</code>、<code>Hello</code> 都是一个 token；<code>语言</code>、<code>模型</code> 各自一个 token。</li>
+    <li><strong>不常见片段被拆开</strong>：<code>unbelievable</code> 被拆成 6 个 token，<code>tokenization</code> 被拆成 <code>to</code> 前缀之外的一堆子词（注意前导空格常常和后面的词粘在同一个 token 里，例如 <code> to</code>）。</li>
+    <li><strong>同一句话里，字、词、子词、标点可以混在一起</strong>：中文里「怎么」是一个 token，「样」单独一个；标点「，」「！」各自是一个 token。<code>user</code> 被切为 <code>us</code> + <code>er</code>，<code>assistant</code> 被切为 <code>ass</code> + <code>ist</code> + <code>ant</code>。</li>
+    <li><strong>数字和标点也可能很碎</strong>：<code>6400</code> 不一定是单个 token，可能被拆成 <code> 6</code>、<code>4</code>、<code>00</code> 之类的片段；不要用肉眼猜 token 数。</li>
+  </ul>
+
+  <details>
+    <summary>为什么单个 emoji 的每个 token 解码出来像乱码？</summary>
+    <p>脚本里 <code>😀</code> 一个字符被切成 3 个 token，逐个 <code>decode([id])</code> 会得到三个 <code>�</code>，但把 3 个 id 合起来 <code>decode(ids)</code> 就能还原 <code>😀</code>。原因是 Byte-level BPE 操作的是字节：一个 emoji 的 UTF-8 编码是 4 个字节，其中一些字节组合成了一个 token，单独的 token 并不构成合法 UTF-8 字符，所以单独解码显示为替换符。这正说明：<strong>token 是模型的字母表单位，不是“字”</strong>。</p>
+  </details>
+
+  <div class="note warn">
+    <span class="label">实际影响：max_seq_len 的单位是 token</span>
+    <p>仓库里的 <code>max_seq_len</code> 指的是 token 数，不是字符数。README 给的粗略换算是：中文约 <strong>1.5–1.7 字符/token</strong>，英文约 <strong>4–5 字符/token</strong>。所以「15 个中文字符 → 10 个 token」正好落在中文换算区间；配置 768 的截断长度，能放下的中文字符大约是一千出头。第 8 课会看到这个参数怎么生效。</p>
+  </div>
+
+  <h2 id="template"><span class="h-num">04</span>对话模板：角色边界写在字符串里</h2>
+  <p>你传给模型的是消息列表：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>Python 里的消息结构</span><span>messages</span></div>
+<pre><code>messages = [
+    {"role": "user", "content": "用一句话解释什么是大语言模型。"},
+]</code></pre>
+  </div>
+  <p>但模型只接受 token id 序列。中间的翻译官就是 <code>tokenizer.apply_chat_template(...)</code>：它是一段存放在 <code>tokenizer_config.json</code> 里的 Jinja 模板，把结构化消息渲染成模型在 SFT 阶段见过的一种固定字符串格式。</p>
+
+  <h3>4.1 单轮对话：角色、消息、思考块</h3>
+  <p>对上面这条消息调用：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>字符串输出 · open_thinking=False</span><span>apply_chat_template</span></div>
+<pre><code>&lt;|im_start|&gt;user
+用一句话解释什么是大语言模型。&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+</code></pre>
+  </div>
+  <p>下面用 <code>\n</code> 表示换行符。把它切成 token，末尾 12 个是：</p>
+  <div class="output"><span class="out-label">实测 · 末尾 12 个 token</span>ids:    [234, 1, 1388, 570, 811, 234, 25, 234, 234, 26, 234, 234]
+pieces: ['\n', '&lt;|im_start|&gt;', 'ass', 'ist', 'ant', '\n', '&lt;think&gt;', '\n', '\n', '&lt;/think&gt;', '\n', '\n']
+合计 27 个 token</div>
+
+  <p>逐段翻译：</p>
+  <ul>
+    <li><code>&lt;|im_start|&gt;user\n</code>：用户这一轮开始，角色名 <code>user</code> 也是普通 BPE 子词（<code>us</code> + <code>er</code>）。</li>
+    <li>用户内容，然后 <code>&lt;|im_end|&gt;\n</code>：用户这一轮结束。</li>
+    <li><code>&lt;|im_start|&gt;assistant\n</code>：助手这一轮开始；它的 token 序列是 <code>[1, 1388, 570, 811, 234]</code>。</li>
+    <li><code>&lt;think&gt;\n\n&lt;/think&gt;\n\n</code>：一个已经闭合的空思考块。<code>open_thinking=False</code> 时模板预先把它填好，所以模型看到的就是「不用思考，直接回答」的格式。</li>
+  </ul>
+
+  <h3>4.2 open_thinking：同一个模型，两种开头</h3>
+  <p>把 <code>open_thinking</code> 改成 <code>True</code>，模板末尾变成：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>open_thinking</th><th>assistant 之后的字符串</th><th>prompt token 数</th><th>模型接下来要生成</th></tr></thead>
+      <tbody>
+        <tr><td><code>False</code></td><td><code>&lt;think&gt;\n\n&lt;/think&gt;\n\n</code>（已闭合）</td><td class="num">27</td><td>直接生成回答</td></tr>
+        <tr><td><code>True</code></td><td><code>&lt;think&gt;\n</code>（未闭合）</td><td class="num">23</td><td>先写思考内容，再自己生成 <code>&lt;/think&gt;</code>，然后回答</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p><code>True</code> 比 <code>False</code> 少 4 个 token，少的正是预先填好的闭合思考块（<code>\n</code>、<code>&lt;/think&gt;</code>、<code>\n</code>、<code>\n</code>）。所以「是否思考」不是换了一个模型，而是模板把生成起点放在了不同位置。第 9 课会看到训练数据里怎么混合这两种样本；第 15 课会看到 RLAIF 时怎么按比例决定要不要思考。</p>
+
+  <h3>4.3 多轮对话：历史就是一长串扁平文本</h3>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>多轮 + system 的输出</span><span>open_thinking=False</span></div>
+<pre><code>&lt;|im_start|&gt;system
+你是一个简洁的助手。&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+你好&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+你好！有什么可以帮你？&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+解释一下 token。&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+</code></pre>
+  </div>
+  <p>注意两件事：</p>
+  <ol>
+    <li><strong>历史助手回答也带着思考块</strong>。即使那条回答没有思考内容，模板也会放一个空的 <code>&lt;think&gt;…&lt;/think&gt;</code> 再接正文。这样模型在训练时见到的格式始终一致。</li>
+    <li><strong>没有隐藏的「角色向量」或「对话数据库」</strong>。system、user、assistant、工具结果全部被序列化成一条长 token 序列，模型只是在这条序列上预测下一个 token。多轮对话的「记忆」来自这段文本加上 KV cache，而不是另外存了一份结构化记录。</li>
+  </ol>
+
+  <h3>4.4 工具调用：工具说明与结果也被写进文本</h3>
+  <p>当消息里有 <code>tools</code> 列表、assistant 的 <code>tool_calls</code> 和 <code>role: tool</code> 的返回时，同一个模板会把它们展开成特殊片段。节选关键部分（完整输出可自己跑 lab 看）：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>工具调用样本 · 节选</span><span>apply_chat_template(..., tools=tools)</span></div>
+<pre><code>&lt;|im_start|&gt;system
+你是一个乐于助人的助手。
+
+# Tools
+
+You may call one or more functions to assist with the user query.
+...
+&lt;tools&gt;
+{"type": "function", "function": {"name": "get_weather", "description": "查询城市天气", ...}}
+&lt;/tools&gt;
+
+For each function call, return a json object ... within &lt;tool_call&gt;&lt;/tool_call&gt; XML tags:
+&lt;tool_call&gt;
+{"name": &lt;function-name&gt;, "arguments": &lt;args-json-object&gt;}
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+北京今天天气怎么样？&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+&lt;tool_call&gt;
+{"name": "get_weather", "arguments": {"city": "北京"}}
+&lt;/tool_call&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;user
+&lt;tool_response&gt;
+{"weather":"晴","temperature":"22°C"}
+&lt;/tool_response&gt;&lt;|im_end|&gt;
+&lt;|im_start|&gt;assistant
+&lt;think&gt;
+
+&lt;/think&gt;
+
+北京今天是晴天，22°C。&lt;|im_end|&gt;</code></pre>
+  </div>
+  <p>三个关键点：</p>
+  <ul>
+    <li><code>tools</code> 的描述会被自动塞进 system 消息，变成一段「你可以调用函数，格式如下」的说明。</li>
+    <li>assistant 要调用工具时，生成的不是隐藏指令，而是肉眼可见的 <code>&lt;tool_call&gt;…&lt;/tool_call&gt;</code> 文本；第 15 课的 <code>parse_tool_calls()</code> 就是用正则把这段文本解析成函数名和参数。</li>
+    <li><code>role: tool</code> 的结果在模板里被包进一个 <code>user</code> 角色下的 <code>&lt;tool_response&gt;</code> 块，再继续让 assistant 回答。工具调用能力不是模型「真的连了 API」，而是它学会了在正确位置生成正确格式的 token。</li>
+  </ul>
+
+  <h2 id="mask"><span class="h-num">05</span>边界为什么重要：哪些 token 才算 loss</h2>
+  <p>模板最后必须和训练时的标签对齐，否则模型会学到错误的行为。MiniMind 的 SFT 不是对整段对话一视同仁，而是<strong>只对 assistant 的回复段计算 loss</strong>。它是怎么在 token 序列里认出 assistant 段的？靠的正是上一节的两个边界 token 序列。</p>
+
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>minimind/dataset/lm_dataset.py · generate_labels（节选）</span><span>SFTDataset</span></div>
+<pre><code># __init__ 里预先算好两个边界序列
+self.bos_id = tokenizer(f'{tokenizer.bos_token}assistant\n', add_special_tokens=False).input_ids
+self.eos_id = tokenizer(f'{tokenizer.eos_token}\n', add_special_tokens=False).input_ids
+
+# generate_labels：把 [bos_id ... eos_id] 区间内的 label 设为 input_ids，其余保持 -100
+for j in range(start, min(end + len(self.eos_id), self.max_length)):
+    labels[j] = input_ids[j]</code></pre>
+  </div>
+
+  <p>把常量代进去：<code>tokenizer.bos_token</code> 是 <code>&lt;|im_start|&gt;</code>，<code>eos_token</code> 是 <code>&lt;|im_end|&gt;</code>，所以：</p>
+  <ul>
+    <li>assistant 开始标记：<code>&lt;|im_start|&gt;assistant\n</code> → token 序列 <code>[1, 1388, 570, 811, 234]</code></li>
+    <li>一轮结束标记：<code>&lt;|im_end|&gt;\n</code> → token 序列 <code>[2, 234]</code></li>
+  </ul>
+
+  <p>lab 的第 4 段用一条「用户提问 + 助手回答」的完整样本演示了这个规则：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 4 段</span>assistant start marker: [1, 1388, 570, 811, 234] -&gt; '&lt;|im_start|&gt;assistant\n'
+turn end marker:        [2, 234] -&gt; '&lt;|im_end|&gt;\n'
+tokens: 42 total, 21 trainable, 21 masked (-100)
+MASKED  (no loss): '&lt;|im_start|&gt;user\n用一句话解释什么是大语言模型。&lt;|im_end|&gt;\n&lt;|im_start|&gt;assistant\n'
+TRAINED (loss):    '&lt;think&gt;\n\n&lt;/think&gt;\n\n大语言模型是能够理解和生成人类语言的人工智能模型。&lt;|im_end|&gt;\n'</div>
+
+  <p>这就是 SFT 的<a href="../reference/glossary.html#loss-mask">损失遮罩（loss mask）</a>：模型只在「assistant 开始标记之后、到本轮结束标记为止」的位置上被要求预测下一个 token；用户的问题、system 提示、assistant 前缀本身全部标成 <code>-100</code>，在 <code>cross_entropy(..., ignore_index=-100)</code> 中被忽略。这里为看清边界，没有应用 <code>SFTDataset</code> 的随机去空思考块处理；实际训练会以一定概率移除空的 <code>&lt;think&gt;…&lt;/think&gt;</code> 块再生成标签，细节留到第 9 课。</p>
+
+  <div class="note warn">
+    <span class="label">模板、tokenizer、权重是绑定的契约</span>
+    <p>如果你改了模板（比如把 <code>assistant</code> 拼写或思考标签改掉），assistant 开始序列就变了；SFT 标签、推理时的停止条件、工具调用的解析都会跟着失效。这不是「改个字符串」的小事，而是模型训练与推理共同遵守的协议。第 9 课会把上面的标签规则扩展到多轮对话和工具样本；这一课先记住：<strong>边界 token 决定了哪一段在训练、哪一段在推理时被期待。</strong></p>
+  </div>
+
+  <h2 id="retrain"><span class="h-num">06</span>要不要自己重训 tokenizer？</h2>
+  <p>仓库里有 <code>trainer/train_tokenizer.py</code>，它确实能从头训练一个 BPE 分词器：用 <code>Tokenizer(models.BPE())</code> 加 <code>ByteLevel</code> 预处理，登记同样的特殊 token，把词表训到 6400 大小。但 README 明确写了：<strong>不建议重新训练 tokenizer</strong>，这个脚本仅供学习参考。</p>
+  <ul>
+    <li>词表一旦变化，<code>embed_tokens</code> 和 <code>lm_head</code> 的 <code>6400</code> 行就不匹配了；已有权重全部作废，需要重训模型。</li>
+    <li>特殊 token 的编号（<code>&lt;|im_start|&gt; = 1</code>、<code>&lt;|im_end|&gt; = 2</code>、<code>&lt;think&gt; = 25</code> 等）、模板、数据格式、推理接口和生态工具（llama.cpp / vLLM / Ollama）都依赖这套约定。</li>
+    <li>6400 的词表是 MiniMind 的刻意取舍：embedding 和 output 层占参数比例小；代价是中文切分不如十几万词表的大模型高效（同一句话 token 更多）。</li>
+  </ul>
+  <p>所以本课程不改 tokenizer，只学习它：知道它怎么切、特殊 token 是什么、模板如何拼、边界如何决定 loss。如果你将来要从零训练自己的模型并换领域语言，再考虑重训 tokenizer 并同步改 <code>MiniMindConfig</code> 的 <code>vocab_size</code>。</p>
+
+  <h2 id="practice"><span class="h-num">07</span>动手、检索小测与下一步</h2>
+
+  <div class="try">
+    <span class="tag">动手实验 · 自己切一句</span>
+    <h3>token 数不是字符数，也不是单词数</h3>
+    <p>在<strong>工作区根目录</strong>运行下面这条命令；然后把 <code>s=</code> 后面的句子换成你自己的名字或一句中英混合的话，观察字符数与 token 数的差异：</p>
+    <div class="code">
+      <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>自己试一条</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> -c "from transformers import AutoTokenizer; t=AutoTokenizer.from_pretrained('minimind-3'); s='MiniMind 3 训练一个 64M 模型。'; ids=t.encode(s, add_special_tokens=False); print(len(s), len(ids)); print(ids); print([t.decode([i]) for i in ids])"</code></pre>
+    </div>
+    <p>再试两件事：① 先猜 <code>user</code> 和 <code>assistant</code> 各会被切成几个 token，再跑脚本核对；② 把句子换成纯英文，比较「字符 / token」的比值和中文的差别。</p>
+    <details>
+      <summary>核对答案再展开</summary>
+      <p><code>user</code> → <code>us</code> + <code>er</code>（2 个 token）；<code>assistant</code> → <code>ass</code> + <code>ist</code> + <code>ant</code>（3 个 token）。示例句 <code>MiniMind 3 训练一个 64M 模型。</code> 是 23 个字符、15 个 token。你的句子大概率不是「字符数 = token 数」。</p>
+    </details>
+  </div>
+
+  <p>不翻上面的内容，独立作答。选完立即有反馈；四题都答完显示最终结果。</p>
+
+  <div class="quiz" data-quiz-id="lesson02-check" data-perfect="全对：你已经能把消息列表一路翻译成训练标签了。" data-retry="回到第 4、5 节，对照模板字符串和标签输出再核对一遍，然后点「重做」。">
+    <div class="quiz-head">
+      <span class="quiz-kicker">Retrieval · 4 questions</span>
+      <h2>第 2 课 · 检查理解</h2>
+      <p>四题都答完才会显示最终结果；错哪题，就回到对应小节再看一眼。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="b">
+      <p class="q-text"><span class="q-num">01</span>对话模板拼接后，模型靠什么区分 <code>user</code> 和 <code>assistant</code>？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">隐藏的角色编号</button>
+        <button class="quiz-option" data-choice="b">特殊标记和换行</button>
+        <button class="quiz-option" data-choice="c">独立的两个模型</button>
+        <button class="quiz-option" data-choice="d">注意力头数不同</button>
+      </div>
+      <p class="quiz-explain" hidden>模板把每条消息写成 <code>&lt;|im_start|&gt;角色\n内容&lt;|im_end|&gt;\n</code>；角色是文本的一部分，并没有隐藏的角色编号。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="c">
+      <p class="q-text"><span class="q-num">02</span>关于 BPE 分词，下面哪种说法正确？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">按空格切分每个词</button>
+        <button class="quiz-option" data-choice="b">每个汉字单独成词</button>
+        <button class="quiz-option" data-choice="c">合并高频相邻片段</button>
+        <button class="quiz-option" data-choice="d">按标点切分每句话</button>
+      </div>
+      <p class="quiz-explain" hidden>BPE 从字节出发，反复合并语料里高频的相邻对；一个词可能拆成多个 token，多个字也可能合成一个 token（如「北京」「句话」）。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="d">
+      <p class="q-text"><span class="q-num">03</span>MiniMind 的 SFT 只对哪一段计算语言模型损失？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">用户提问的全部内容</button>
+        <button class="quiz-option" data-choice="b">系统提示的全部内容</button>
+        <button class="quiz-option" data-choice="c">工具返回的全部内容</button>
+        <button class="quiz-option" data-choice="d">助手回答的全部内容</button>
+      </div>
+      <p class="quiz-explain" hidden>标签遮罩把 user、system、assistant 前缀等位置设为 -100，只有 assistant 开始标记之后到本轮结束标记为止的 token 参与损失；细节在第 9 课展开。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="a">
+      <p class="q-text"><span class="q-num">04</span><code>&lt;|im_end|&gt;</code> 在训练和推理中还有一个重要用途是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">作为生成结束标记</button>
+        <button class="quiz-option" data-choice="b">表示词表开始编号</button>
+        <button class="quiz-option" data-choice="c">标记用户身份角色</button>
+        <button class="quiz-option" data-choice="d">表示学习率的上限</button>
+      </div>
+      <p class="quiz-explain" hidden><code>&lt;|im_end|&gt;</code>（id 2）既是每轮消息的结束标记，也是 EOS；<code>generate</code> 遇到它就会停止。padding 用的是 id 0 的 <code>&lt;|endoftext|&gt;</code>。</p>
+    </div>
+
+    <div class="quiz-footer">
+      <span class="quiz-result" aria-live="polite"></span>
+      <span class="quiz-score">答对 0 / 4</span>
+      <button class="quiz-reset" type="button">重做</button>
+    </div>
+  </div>
+
+  <section class="recall" aria-label="离堂回忆">
+    <span class="label">离堂回忆 · 先别翻上面</span>
+    <h2>用 30 秒讲清一条消息的旅程</h2>
+    <p>向自己（或者直接在对话里告诉我）解释：MiniMind 收到一条带 <code>system</code> 的多轮对话后，模型实际看到的是什么？请至少用上这些词中的四个：<strong>token 编号、BPE、特殊 token、对话模板、assistant 边界、-100、loss mask</strong>。</p>
+    <p>再回答两个小问题：<strong>为什么 <code>user</code> 是两个 token，而 <code>北京</code> 是一个 token？</strong> 以及 <strong>如果词表从 6400 扩到 12800，<code>logits</code> 的最后一维和 <code>lm_head</code> 会怎样变？</strong></p>
+  </section>
+
+  <div class="note source">
+    <span class="label">首选主源阅读 · 读完再回来</span>
+    <p><strong>仓库源码（第一优先）</strong>：读 <a href="../minimind/model/tokenizer_config.json">minimind/model/tokenizer_config.json</a> 的 <code>chat_template</code> 字段（很长，先扫角色分支、<code>open_thinking</code> 和 <code>tools</code> 三段），再读 <a href="../minimind/dataset/lm_dataset.py">minimind/dataset/lm_dataset.py</a> 的 <code>SFTDataset.generate_labels</code>（约 61–122 行），对照本课第 4、5 节。想看词表怎么训练出来的，读 <a href="../minimind/trainer/train_tokenizer.py">minimind/trainer/train_tokenizer.py</a>，只看 <code>train_tokenizer()</code> 即可。</p>
+    <p><strong>可选主源</strong>：Andrej Karpathy 的 <a href="https://www.youtube.com/watch?v=zduSFxRajkE">Let's build the GPT Tokenizer</a> 深入讲了 BPE、字节级分词和特殊 token；Jurafsky &amp; Martin 的 <a href="https://web.stanford.edu/~jurafsky/slp3/">Speech and Language Processing</a> 第 2 章有分词与 BPE 的教材讲解。结构化目录见 <a href="../reference/course-map.html">课程地图</a>，术语查 <a href="../reference/glossary.html">术语表</a>。</p>
+  </div>
+
+  <div class="note action">
+    <span class="label">下一课与补课</span>
+    <p><strong>下一课 L03：模型骨架与参数账本</strong>（待开课）。回复「继续 L03」，我们会把今天看到的 6400 个输入 token 送进 <code>embedding</code>、8 层 Block 和 <code>lm_head</code>，画出完整形状流，并手算 63.91M 参数是从哪里来的。</p>
+    <p>如果本课有哪块发懵：<strong>「插入 P01」</strong>补 PyTorch 的 <code>input_ids</code>/张量操作；<strong>「插入 P03」</strong>补交叉熵、<code>-100</code> 为什么会被忽略；或者直接问我：「<code>apply_chat_template</code> 里的 Jinja 看不懂」「为什么工具返回要包成 user 角色？」</p>
+  </div>
+
+  <nav class="lesson-nav" aria-label="课程导航">
+    <a class="nav-card" href="./0001-run-minimind-inference.html">
+      <span class="nk">← 上一课</span>
+      <strong>L01 · 让 MiniMind 开口说话</strong>
+    </a>
+    <a class="nav-card next" href="../reference/course-map.html">
+      <span class="nk">看路线 →</span>
+      <strong>L03 模型骨架与参数账本（待开课）</strong>
+    </a>
+  </nav>
+
+  <div class="ask-teacher">
+    <span class="label">我是你的老师，随时打断</span>
+    <p>任何一句没看懂，直接问我，不用先组织得很完整。比如：「BPE 的合并具体怎么选哪一对？」「为什么多轮对话里历史 assistant 也要带空的 <code>&lt;think&gt;</code>？」「<code>&lt;|im_start|&gt;</code> 在输入里只是标记，模型怎么学会用它？」「工具调用的 JSON 是谁解析的？」</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 第 2 课（L02）</span>
+    <span><a href="../reference/course-map.html">课程地图</a> · <a href="../reference/glossary.html">术语表</a> · <a href="../COURSE.md">COURSE.md</a></span>
+  </footer>
+</div>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/code-copy.js"></script>
+</body>
+</html>

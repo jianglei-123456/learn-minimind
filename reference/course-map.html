@@ -14,6 +14,7 @@
       <a href="./course-map.html">课程地图</a>
       <a href="./glossary.html">术语表</a>
       <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
+      <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a>
     </nav>
   </header>
 
@@ -23,8 +24,8 @@
     <div class="hero-rule"></div>
     <p class="lede">主线 18 课，每一课是一个<strong>完整能力单元</strong>，不是「一个文件一课」。先跑通可验证的结果，再补原理；不按学习时长切课。遇到不懂的前置概念，就插入 P 系列补课，补完回到主线。</p>
     <div class="chips">
-      <span class="chip accent">当前进度：L01 已上线</span>
-      <span class="chip">L02–L18 待开课</span>
+      <span class="chip accent">当前进度：L01–L02 已上线</span>
+      <span class="chip">L03–L18 待开课</span>
       <span class="chip gold">全链路复现 + 垂域 LoRA 实操</span>
       <span class="chip rust">代码基线 6c774d8</span>
     </div>
@@ -47,7 +48,7 @@
 
   <div class="note insight">
     <span class="label">怎么用这张图</span>
-    <p>从 <a href="../lessons/0001-run-minimind-inference.html">L01</a> 开始，一课一课往下走即可。每课先看「学完能做什么」，再看「直接依赖」；如果某一课的概念让你发懵，直接把对应 P 课名或编号发给我，例如「插入 P07」，我们先补那一段，再回来继续主线。</p>
+    <p>从 <a href="../lessons/0001-run-minimind-inference.html">L01</a> 开始，学完接着 <a href="../lessons/0002-tokenizer-and-chat-template.html">L02</a>，一课一课往下走即可。每课先看「学完能做什么」，再看「直接依赖」；如果某一课的概念让你发懵，直接把对应 P 课名或编号发给我，例如「插入 P07」，我们先补那一段，再回来继续主线。</p>
   </div>
 
   <section class="stage" id="stage-0">
@@ -79,17 +80,19 @@
       <p>一条消息怎么变成 token，64M 参数放在哪里，注意力/前馈/MoE 各自做什么，采样为什么让回答不一样。每课都配小张量或小脚本验证。</p>
     </div>
     <div class="lesson-grid">
-      <article class="lesson-card planned" id="l02">
-        <div class="lc-top"><span class="lc-code">L02</span><span class="lc-status">待开课</span></div>
+      <a class="lesson-card current" id="l02" href="../lessons/0002-tokenizer-and-chat-template.html">
+        <div class="lc-top"><span class="lc-code">L02 · 已上线</span><span class="lc-status live">可学</span></div>
         <div class="lesson-title">Tokenizer 与对话模板</div>
-        <p class="lesson-win">把任意多轮 / 工具 / 思考消息变成 token id；解释 BPE、6400 词表、特殊 token、<code>apply_chat_template</code> 与角色边界。</p>
+        <p class="lesson-win">把任意多轮 / 工具 / 思考消息变成 token id；解释 BPE、6400 词表、特殊 token、<code>apply_chat_template</code> 与角色边界，以及 assistant-only 的 loss mask。</p>
         <div class="lc-meta">
           <span class="tag src">tokenizer_config.json</span>
           <span class="tag src">train_tokenizer.py</span>
+          <span class="tag src">lm_dataset.py</span>
           <span class="tag dep">依赖 L01</span>
           <span class="tag p">可补 P01</span>
         </div>
-      </article>
+        <span class="lc-cta">进入第 2 课 →</span>
+      </a>
 
       <article class="lesson-card planned" id="l03">
         <div class="lc-top"><span class="lc-code">L03</span><span class="lc-status">待开课</span></div>

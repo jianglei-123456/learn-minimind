@@ -14,6 +14,7 @@
       <a href="./course-map.html">课程地图</a>
       <a href="./glossary.html">术语表</a>
       <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
+      <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a>
     </nav>
   </header>
 
@@ -42,6 +43,12 @@
       <h3 id="tokenizer">tokenizer <span class="zh">分词器</span></h3>
       <p>负责「文本 ↔ token 编号序列」双向转换的程序。MiniMind 使用 BPE + ByteLevel 的快速分词器，词表大小为 6400。</p>
       <span class="where">出现：L01 · L02</span>
+    </article>
+
+    <article class="term-card" data-group="io">
+      <h3 id="bpe">BPE <span class="zh">字节级 BPE</span></h3>
+      <p>Byte-level Byte Pair Encoding：先把文本变成 UTF-8 字节，再反复把语料里最高频的相邻 token 对合并成新 token。MiniMind 在此之上加入 36 个特殊 token，总词表 6400；高频片段合并、低频片段拆成子词，所以 token 不等于字或词。</p>
+      <span class="where">出现：L02 · L03</span>
     </article>
 
     <article class="term-card" data-group="io">
@@ -341,7 +348,7 @@
 
   <footer class="page-footer">
     <span>MiniMind 学习工作区 · 术语表</span>
-    <span><a href="./course-map.html">课程地图</a> · <a href="../lessons/0001-run-minimind-inference.html">回到第 1 课</a></span>
+    <span><a href="./course-map.html">课程地图</a> · <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a> · <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a></span>
   </footer>
 </div>
 

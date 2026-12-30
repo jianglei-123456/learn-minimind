@@ -1104,6 +1104,7 @@ details > *:not(summary) { margin-top: 0.75rem; }
   .page { padding: 24px 18px 68px; }
   h1 { font-size: 2rem; }
   .cm-hero h1 { font-size: 1.85rem; }
+  .chip { white-space: normal; overflow-wrap: anywhere; line-height: 1.5; }
   .toc ol { columns: 1; }
   .card-grid, .lesson-grid, .route-grid, .p-grid, .glossary-grid { grid-template-columns: 1fr; }
   .stat-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

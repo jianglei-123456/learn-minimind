@@ -4,7 +4,8 @@
 
 ## 从哪里开始
 
-- **第 1 课（当前进度）**：[lessons/0001-run-minimind-inference.html](lessons/0001-run-minimind-inference.html)
+- **第 1 课**：[lessons/0001-run-minimind-inference.html](lessons/0001-run-minimind-inference.html)
+- **第 2 课（当前进度）**：[lessons/0002-tokenizer-and-chat-template.html](lessons/0002-tokenizer-and-chat-template.html)
 - **课程地图**：[reference/course-map.html](reference/course-map.html)（文本版：[COURSE.md](COURSE.md)）
 - **术语表**：[reference/glossary.html](reference/glossary.html)
 - **学习使命与偏好**：[MISSION.md](MISSION.md)、[NOTES.md](NOTES.md)
@@ -150,6 +151,6 @@ cd ..
 
 ## 当前进度
 
-- 主线：**L01 已上线**；L02–L18 待开课。
+- 主线：**L01–L02 已上线**；L03–L18 待开课。
 - 按需依赖课：P01–P11 已规划，尚未落成；卡住时说「插入 Pxx」即可。
-- 下一步：完成第 1 课，然后回复「继续 L02」。
+- 下一步：完成第 2 课，然后回复「继续 L03」。

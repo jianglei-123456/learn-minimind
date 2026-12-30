@@ -2,14 +2,14 @@
 
 > 规则：主线共 18 课，每一课是一个**完整能力单元**（一个能独立跑通或讲清的小系统），不是「一个文件一课 / 一个函数一课」。学习时间不计入拆分依据。先跑通，再回头补原理。卡住时在对话里要求「插入 Pxx」即可先补依赖，再回主线。
 >
-> 状态：**L01 已上线**；L02–L18 待开课（学完当前课再写下一课）。P01–P11 为按需插入池，未落成文件。
+> 状态：**L01–L02 已上线**；L03–L18 待开课（学完当前课再写下一课）。P01–P11 为按需插入池，未落成文件。
 
 ## 主线课程总览
 
 | 编号 | 阶段 | 课程 | 学完能做什么（可验证产出） | 主要源码 | 直接依赖 | 可补的 P 课 |
 |---|---|---|---|---|---|---|
 | **L01** | 0 跑起来 | [让 MiniMind 开口说话](lessons/0001-run-minimind-inference.html) | 跑通推理；讲清「对话模板 → token → logits → 概率 → 下一个 token → 拼回输入」的闭环，并读懂追踪脚本输出 | `eval_llm.py`、`model_minimind.py`、`tokenizer_config.json` | 无 | P01、P03 |
-| L02 | 1 看懂模型 | Tokenizer 与对话模板 | 能把任意多轮/工具/思考消息变成 token id，解释 BPE、特殊 token、`apply_chat_template` 与角色边界 | `tokenizer_config.json`、`train_tokenizer.py`、`lm_dataset.py` | L01 | P01 |
+| **L02** | 1 看懂模型 | [Tokenizer 与对话模板](lessons/0002-tokenizer-and-chat-template.html) | 能把任意多轮/工具/思考消息变成 token id，解释 BPE、特殊 token、`apply_chat_template` 与角色边界、assistant-only 标签 | `tokenizer_config.json`、`train_tokenizer.py`、`lm_dataset.py` | L01 | P01 |
 | L03 | 1 看懂模型 | 模型骨架与参数账本 | 画出 `input_ids → embedding → 8×Block → norm → lm_head` 的形状流；手算并核对 63.91M 参数与权重绑定 | `model_minimind.py` | L02 | P01、P02 |
 | L04 | 1 看懂模型 | 自注意力、GQA 与 RoPE | 手写单头 scaled dot-product attention；解释 causal mask、QK-Norm、8Q/4KV 的 GQA、RoPE/YaRN | `Attention`、`precompute_freqs_cis`、`repeat_kv` | L03 | P02、P03、P07 |
 | L05 | 1 看懂模型 | 前馈网络、RMSNorm 与残差 | 解释 Pre-Norm 残差块、RMSNorm、SwiGLU 三个投影各自作用，并用小张量验证数值 | `RMSNorm`、`FeedForward`、`MiniMindBlock` | L03 | P03、P05 |
