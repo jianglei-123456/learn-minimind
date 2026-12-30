@@ -44,6 +44,16 @@ def main() -> None:
     print("The id 565 itself is never treated as a number to multiply; it only selects row 565.")
 
     rule("3) Linear: y = x @ W.T + b (and MiniMind's lm_head shape)")
+    hand = nn.Linear(3, 2)
+    with torch.no_grad():
+        hand.weight.copy_(torch.tensor([[0.5, -1.0, 2.0], [1.0, 0.2, -0.5]]))
+        hand.bias.copy_(torch.tensor([0.1, -0.3]))
+    x3 = torch.tensor([[2.0, 5.0, 1.0]])
+    print("hand example: x [2,5,1] -> Linear(3,2) ->", [[round(v, 4) for v in row] for row in hand(x3).tolist()])
+    print("manual: y1 = 0.5*2 + (-1.0)*5 + 2.0*1 + 0.1 = -1.9")
+    print("        y2 = 1.0*2 + 0.2*5 + (-0.5)*1 + (-0.3) = 2.2")
+    print("weight shape [out=2, in=3]:", tuple(hand.weight.shape), "| bias shape:", tuple(hand.bias.shape))
+
     linear = nn.Linear(4, 3)
     x = torch.tensor([[1.0, 2.0, 3.0, 4.0]])
     y = linear(x)
