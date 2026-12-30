@@ -722,6 +722,23 @@ details > *:not(summary) { margin-top: 0.75rem; }
   background: rgba(255, 253, 245, 0.15);
   color: #fffdf5;
 }
+.recall details {
+  margin: 1.1rem 0 0;
+  border-color: rgba(255, 253, 245, 0.28);
+  background: rgba(255, 253, 245, 0.08);
+}
+.recall details > summary { color: #fffdf5; }
+.recall details > summary::before { color: #e7bc72; }
+.recall details > summary:focus-visible { outline: 3px solid rgba(231, 188, 114, 0.6); outline-offset: 3px; border-radius: 6px; }
+.recall details p, .recall details li { color: #d8e8e3; }
+.recall details strong { color: #fffdf5; }
+.recall details ul, .recall details ol { margin: 0.6rem 0 0; }
+.recall details code {
+  background: rgba(255, 253, 245, 0.14);
+  border-color: rgba(255, 253, 245, 0.22);
+  color: #fffdf5;
+}
+.recall details p:last-child { margin-bottom: 0; }
 
 .lesson-nav {
   display: grid;

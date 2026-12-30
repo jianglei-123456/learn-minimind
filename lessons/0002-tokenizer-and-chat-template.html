@@ -412,6 +412,12 @@ TRAINED (loss):    '&lt;think&gt;\n\n&lt;/think&gt;\n\n大语言模型是能够�
     <h2>用 30 秒讲清一条消息的旅程</h2>
     <p>向自己（或者直接在对话里告诉我）解释：MiniMind 收到一条带 <code>system</code> 的多轮对话后，模型实际看到的是什么？请至少用上这些词中的四个：<strong>token 编号、BPE、特殊 token、对话模板、assistant 边界、-100、loss mask</strong>。</p>
     <p>再回答两个小问题：<strong>为什么 <code>user</code> 是两个 token，而 <code>北京</code> 是一个 token？</strong> 以及 <strong>如果词表从 6400 扩到 12800，<code>logits</code> 的最后一维和 <code>lm_head</code> 会怎样变？</strong></p>
+    <details>
+      <summary>展开参考答案（先自己答一遍）</summary>
+      <p><strong>主问题：</strong>模型看到的不是 <code>messages</code> 列表，而是一条扁平的 <strong>token 编号</strong>序列。<code>apply_chat_template</code> 先用<strong>对话模板</strong>把 system / user / assistant 消息拼成带<strong>特殊 token</strong> 的字符串：每条消息包成 <code>&lt;|im_start|&gt;角色\n内容&lt;|im_end|&gt;\n</code>，assistant 还带 <code>&lt;think&gt;…&lt;/think&gt;</code> 格式；然后 tokenizer 按 <strong>BPE</strong> 规则切成编号。训练时不是整条序列都算 loss：<code>SFTDataset</code> 用 assistant 开始标记 <code>[1, 1388, 570, 811, 234]</code> 和本轮结束标记 <code>[2, 234]</code> 找到 assistant 段，其余位置（system、user、assistant 前缀等）的 label 设为 <code>-100</code>，由 <strong>loss mask</strong> 在交叉熵里忽略。</p>
+      <p><strong>为什么 <code>user</code> 是两个 token、<code>北京</code> 是一个：</strong>BPE 按语料频率合并字节片段，不按“是不是一个词”。<code>user</code> 被切成 <code>us</code> + <code>er</code>；<code>北京</code> 因为经常整体出现，被合并成词表里的一个 token（id 5412）。</p>
+      <p><strong>词表扩到 12800：</strong><code>logits</code> 最后一维从 6400 变成 12800；<code>lm_head</code> 从 <code>Linear(768, 6400)</code> 变成 <code>Linear(768, 12800)</code>，权重形状从 <code>[6400, 768]</code> 变成 <code>[12800, 768]</code>，参数量从 4.915M 翻倍到 9.830M。因为 MiniMind 里它与 <code>embed_tokens</code> 共享权重，embedding 表也要同步变大，模型必须重训；8 层 Block 内部的 768 维隐藏状态不变。</p>
+    </details>
   </section>
 
   <div class="note source">

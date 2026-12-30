@@ -369,6 +369,11 @@ stopped because the model emitted the end-of-turn token &lt;|im_end|&gt;</div>
     <p>合上页面，向自己（或者直接在对话里告诉我）解释：MiniMind 收到「为什么天空是蓝色的？」之后，从一串文字到吐出第一个字，中间经历了哪些变换？</p>
     <p>要求至少用上这些词中的四个：<strong>对话模板、token、embedding、8 层 Block、logits、softmax、采样、KV cache</strong>。</p>
     <p>再追问自己两个问题：<strong>logits 和概率的区别是什么？为什么推理时只取最后一个位置？</strong></p>
+    <details>
+      <summary>展开参考答案（先自己答一遍）</summary>
+      <p>MiniMind 先把消息按<strong>对话模板</strong>拼成带特殊标记的字符串，再用 tokenizer 变成 <strong>token 编号</strong>序列 <code>[1, T]</code>。每个编号经 <strong>embedding</strong> 查表成 768 维向量，得到 <code>[1, T, 768]</code>；经过 <strong>8 层 Block</strong>（自注意力 + 前馈，形状保持 <code>[1, T, 768]</code>）后，<code>lm_head</code> 对每个位置输出 6400 个 <strong>logits</strong>。生成第一个字时，取最后一个位置的 6400 个 logits，做 <strong>softmax</strong> 得到概率，再按贪心或<strong>采样</strong>选出一个 token 编号；把新 token 拼回输入末尾再重复。开启缓存时，每层保存历史 token 的 Key / Value（<strong>KV cache</strong>），之后每一步只需计算新 token 并追加到缓存。</p>
+      <p><strong>logits 和概率的区别：</strong>logits 是最后一层线性投影输出的原始分数，可正可负，没有“总和为 1”的约束；softmax 把它们变成 0–1 之间、总和为 1 的概率。推理只取最后一个位置，是因为前面的位置对应已经给定的输入 token，只有最后一个位置的 logits 才是在预测“下一个”token。</p>
+    </details>
   </section>
 
   <div class="note source">

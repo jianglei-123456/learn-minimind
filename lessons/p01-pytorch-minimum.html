@@ -312,6 +312,12 @@ parameters: embedding 4915200 + lm_head 4915200 = 9830400</div>
     <h2>用 30 秒讲清一条数据怎样变成一次更新</h2>
     <p>向自己（或者直接在对话里告诉我）解释：<code>input_ids [1, 5]</code> 怎样一步步变成 loss，再变成更新后的权重？请至少用上这些词中的五个：<strong>shape、embedding、Linear、logits、softmax、cross-entropy、backward、optimizer.step、no_grad</strong>。</p>
     <p>再回答两个小问题：<strong>为什么 <code>Linear</code> 的权重是 <code>[out, in]</code>，而公式里要用 <code>W.T</code>？</strong> 以及 <strong>为什么推理时用 <code>torch.no_grad()</code>，训练时不能用？</strong></p>
+    <details>
+      <summary>展开参考答案（先自己答一遍）</summary>
+      <p><strong>主问题：</strong><code>input_ids</code> 形状 <code>[1, 5]</code>、类型 <code>long</code>；<strong>embedding</strong> 查表后变成 <code>[1, 5, 768]</code>；<strong>Linear</strong>（<code>lm_head</code>，权重 <code>[6400, 768]</code>）对每个位置独立做加权求和，得到 <strong>logits</strong> <code>[1, 5, 6400]</code>。训练时把序列错位一位（用位置 <code>t</code> 的 logits 预测第 <code>t+1</code> 个 token），再压平成 <code>[B×T, 6400]</code> 和标签一起送进 <strong>cross-entropy</strong>（它内部做 log-softmax，所以这里不先手动 softmax；推理时才对最后一个位置做 softmax 取概率），得到标量 loss。<code>loss.backward()</code> 算出每个参数的梯度并填到 <code>.grad</code>，<code>optimizer.step()</code> 用梯度更新权重；<code>torch.no_grad()</code> 只在推理时关闭建图。</p>
+      <p><strong>为什么权重是 <code>[out, in]</code> 且公式要 <code>W.T</code>：</strong>Linear 的每一行对应一个输出，行内是这 <code>in</code> 个输入对该输出的权重，所以 <code>W</code> 是 <code>[out, in]</code>。输入按行向量存成 <code>[1, in]</code>，要做矩阵乘必须先让 <code>W.T</code> 变成 <code>[in, out]</code>，<code>[1, in] @ [in, out] → [1, out]</code>；本质上就是对 W 的每一行和输入做点积。</p>
+      <p><strong>为什么推理用 no_grad、训练不能用：</strong>推理只需要前向计算结果，不需要梯度，<code>no_grad</code> 不记录计算图，省显存也更快；训练必须保留计算图，才能让 <code>backward()</code> 沿图反向求出每个参数的梯度并更新权重，所以训练时不能用 <code>no_grad</code>。</p>
+    </details>
   </section>
 
   <div class="note source">

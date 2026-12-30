@@ -18,6 +18,7 @@
 - 学习记录：只有用户展示出真实理解或更正误解后才新增 `learning-records/`，不记录「已看过」。
 - 每课主源：优先用仓库代码 + 原始论文/权威课程；外部链接放在 `RESOURCES.md`。
 - 课程代码框：所有命令/代码块统一用 `.code` 组件（`.code-head` + `<pre><code>`），页面底部必须同时引入 `../assets/quiz.js` 与 `../assets/code-copy.js`，复制按钮由脚本自动添加到右上角，不要在页面里手写按钮或裸 `<pre>`。`.output` 是终端输出展示，不加复制按钮。
+- 离堂回忆：每个 `离堂回忆` 小节都要在问题下面配一个 `<details><summary>展开参考答案（先自己答一遍）</summary>…</details>`，答案默认遮住，覆盖主问题与小问题；`.recall details` 已有暗色样式。
 - 环境还原：以 `README.md` 的「在另一台机器还原可用环境」为准；`requirements.txt` 只是同一份直接依赖的便捷写法，任何依赖变更必须同步改 README 与 `requirements.txt`，并尽量在全新虚拟环境验证。
 
 ## 本机环境备忘（已实测）
