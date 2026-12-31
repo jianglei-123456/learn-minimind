@@ -1,0 +1,406 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>补课 P02 · 向量、矩阵与线性变换</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="../reference/course-map.html">课程地图</a>
+      <a href="../reference/glossary.html">术语表</a>
+      <a href="./0001-run-minimind-inference.html">第 1 课</a>
+      <a href="./0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="./0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
+      <a href="./p01-pytorch-minimum.html">P01</a>
+      <a href="./p02-vectors-and-matrices.html">P02</a>
+    </nav>
+  </header>
+
+  <header class="hero">
+    <p class="eyebrow">补课 P02 · 按需插入 · 服务 L03 / L04 / L10</p>
+    <h1>向量、矩阵与线性变换</h1>
+    <div class="hero-rule"></div>
+    <p class="subtitle">不背线性代数教材。只学读懂 MiniMind 必须的六件事：向量与点积、范数与余弦、矩阵乘法与转置、外积、秩、低秩分解与 LoRA。</p>
+    <div class="chips">
+      <span class="chip accent">补课 P02</span>
+      <span class="chip">插入原因：L03 参数形状 / L04 QK^T / L10 低秩分解</span>
+      <span class="chip">不需要 GPU</span>
+      <span class="chip gold">代码：labs/p02_vectors_and_matrices.py</span>
+    </div>
+  </header>
+
+  <div class="note insight">
+    <span class="label">这一课的产出</span>
+    <p>你会跑通 <code>labs/p02_vectors_and_matrices.py</code> 的六段输出，并能手算和解释三个形状：注意力里的 <code>xq [B,8,T,96] @ xk.T [B,8,96,T] → scores [B,8,T,T]</code>；<code>lm_head</code> 里的 <code>hidden [1,5,768] @ W.T [768,6400] → logits [1,5,6400]</code>；LoRA 里的 <code>B [768,8] @ A [8,768] → ΔW [768,768]</code>，且这个 ΔW 的秩最多是 8。</p>
+  </div>
+
+  <nav class="toc" aria-label="本课目录">
+    <p class="toc-title">本课路线</p>
+    <ol>
+      <li><a href="#run">先跑：六段最小实验</a></li>
+      <li><a href="#vector">向量与点积：长度、方向、余弦</a></li>
+      <li><a href="#matmul">矩阵乘法与转置：形状先对上</a></li>
+      <li><a href="#outer">外积与秩-1：矩阵乘法的另一种读法</a></li>
+      <li><a href="#rank">秩：矩阵有几个独立方向</a></li>
+      <li><a href="#lowrank">低秩分解与 LoRA：为什么能省参数</a></li>
+      <li><a href="#minimind">回到 MiniMind：形状全图、小测与下一步</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="run"><span class="h-num">01</span>先跑：六段最小实验</h2>
+  <p>这一课不需要 MiniMind 模型，也不需要 GPU。在<strong>工作区根目录</strong>运行：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>labs/p02_vectors_and_matrices.py</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\p02_vectors_and_matrices.py</code></pre>
+  </div>
+  <p>脚本只有六段，每段都对应后面的一节。先跑一遍，看到真实数字后再往下读；卡住的地方随时回来对照输出。</p>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>段</th><th>你会在输出里看到</th><th>对应小节</th></tr></thead>
+      <tbody>
+        <tr><td class="num">1</td><td><code>dot = 11.0</code>、<code>||a|| = 5.0</code>、<code>cos = 0.9839</code></td><td><a href="#vector">向量与点积</a></td></tr>
+        <tr><td class="num">2</td><td><code>(2, 3) @ (3, 2) -&gt; (2, 2)</code>；<code>Q (1,2,4) @ K^T (1,4,3) -&gt; (1,2,3)</code></td><td><a href="#matmul">矩阵乘法与转置</a></td></tr>
+        <tr><td class="num">3</td><td><code>u v^T</code> 形状 <code>(3, 2)</code>、秩 1；<code>A @ B</code> 等于三块秩-1 外积之和</td><td><a href="#outer">外积</a></td></tr>
+        <tr><td class="num">4</td><td>同样 <code>(3, 3)</code> 的三个矩阵，秩分别是 <code>1 / 2 / 3</code></td><td><a href="#rank">秩</a></td></tr>
+        <tr><td class="num">5</td><td><code>rank-8</code> 近似误差、768×768 的 LoRA 只占 <code>2.08%</code> / <code>4.17%</code></td><td><a href="#lowrank">低秩分解与 LoRA</a></td></tr>
+        <tr><td class="num">6</td><td><code>lm_head</code>、注意力 scores、LoRA 增量与合并后的形状检查</td><td><a href="#minimind">回到 MiniMind</a></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2 id="vector"><span class="h-num">02</span>向量与点积：长度、方向、余弦</h2>
+  <p>先看脚本第 1 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 1 段</span>a: [3.0, 4.0] | b: [1.0, 2.0] | shape: (2,)
+dot = 3*1 + 4*2 = 11.0 | a @ b = 11.0
+||a|| = sqrt(3^2+4^2) = 5.0 | ||b|| = 2.2361
+cos(a,b) = dot / (||a||*||b||) = 0.9839 | angle = 10.3 degrees
+unit vector a / ||a||: [0.6, 0.8] | norm: 1.0
+orthogonal: [1,0] dot [0,1] = 0.0 | cosine = 0.0
+scaled b*2: cosine(a, 2b) = 0.9839 (direction unchanged, length doubled)
+attention score(q,k) = q dot k: ONE scalar per query-key pair; lm_head score = row dot hidden.</div>
+
+  <p><strong>向量（vector）</strong>就是一列有顺序的数。形状 <code>(2,)</code> 读作「2 个数的 1 维向量」；MiniMind 里一个 token 的 hidden state 是 <code>(768,)</code> 的向量，而一批 token 叠起来才是 <code>[B, T, 768]</code> 的三维张量。</p>
+
+  <h3>2.1 点积：对应位置相乘，再全部相加</h3>
+  <div class="note">
+    <span class="label">点积（dot product / 内积）</span>
+    <p><code>a · b = a[0]×b[0] + a[1]×b[1] + … + a[d−1]×b[d−1]</code>，结果是<strong>一个标量</strong>。PyTorch 里写 <code>torch.dot(a, b)</code> 或 <code>a @ b</code>。</p>
+  </div>
+  <p>脚本里 <code>[3, 4] · [1, 2] = 3×1 + 4×2 = 11</code>。点积把两个 <code>d</code> 维向量压成一个数，所以它会「消掉」一个长度维度——这一点在注意力里很关键：每个 Query 和每个 Key 各是一个 96 维向量，点积后只剩<strong>一个分数</strong>。</p>
+  <p>点积的几何直觉：把 <code>b</code> 投影到 <code>a</code> 的方向上，投影长度再乘上 <code>||a||</code>。</p>
+  <ul>
+    <li><strong>点积为正</strong>：两个向量大致同向（夹角小于 90°）；越大越像。</li>
+    <li><strong>点积为零</strong>：正交（orthogonal），互相没有投影贡献，如 <code>[1,0] · [0,1] = 0</code>。</li>
+    <li><strong>点积为负</strong>：方向相反，如 <code>[1,0] · [-1,0] = -1</code>。</li>
+    <li><strong>但点积受长度影响</strong>：把 <code>b</code> 放大 2 倍，点积也变成 2 倍。为了只比较「方向像不像」，要先把长度除掉。</li>
+  </ul>
+
+  <h3>2.2 范数与余弦：先量长度，再量夹角</h3>
+  <p><strong>范数（norm）</strong>在这里指 L2 范数：<code>||a|| = sqrt(a[0]² + … + a[d−1]²)</code>，就是向量在空间里的长度。<code>[3, 4]</code> 的范数是 <code>sqrt(9+16)=5</code>，脚本里的 <code>a.norm()</code> 得到 5.0。把向量除以自己的范数，得到长度为 1 的<strong>单位向量（unit vector）</strong>：<code>[3,4]/5 = [0.6, 0.8]</code>，它只保留方向。</p>
+  <p><strong>余弦相似度（cosine similarity）</strong>把长度约掉：</p>
+  <div class="note">
+    <span class="label">余弦公式</span>
+    <p><code>cos(a, b) = (a · b) / (||a|| × ||b||)</code>，取值范围 <code>[-1, 1]</code>。它只看夹角，不看长度。</p>
+  </div>
+  <p>脚本里 <code>cos([3,4], [1,2]) = 11 / (5 × 2.2361) = 0.9839</code>，夹角约 10.3°，说明二者方向很接近。把 <code>b</code> 放大 2 倍，余弦仍然是 <code>0.9839</code>，但点积和范数都变大了。注意范数、余弦都不改变向量的方向；MiniMind 里的 RMSNorm 也是在做「按尺度缩放向量」，只是它用均方根<code>sqrt(mean(x²))</code>，后面 L05 再讲。</p>
+
+  <div class="note insight">
+    <span class="label">放回 MiniMind：哪里会出现点积？</span>
+    <p>① <strong>注意力打分</strong>：每个头的 Query 和 Key 是 96 维向量，<code>q · k</code> 得到「这个 query 有多关注这个 key」的一个原始分数。分数大表示方向一致。因为没有归一化，96 维点积可能很大，所以真实代码还会做 QK-Norm（约束 Q/K 的尺度）并除以 <code>sqrt(96)</code>（L04 展开；分数怎样变成概率是 P03）。<br>② <code>lm_head</code>：权重 <code>[6400, 768]</code> 的每一行和一个 768 维 hidden 向量做点积，得到该 token 的原始分数（logit）。第 3 课说的「逐行做点积」就是这件事。</p>
+  </div>
+
+  <h2 id="matmul"><span class="h-num">03</span>矩阵乘法与转置：形状先对上</h2>
+  <p>脚本第 2 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 2 段</span>A shape: (2, 3) | B shape: (3, 2) | A @ B shape: (2, 2)
+C = A @ B: [[4.0, 5.0], [10.0, 11.0]]
+manual row-dot-column matches: True
+C[0,0] = row0(A) dot col0(B) = 1*1 + 2*0 + 3*1 = 4.0
+A.T shape: (3, 2) | B.T shape: (2, 3) | C.T: [[4.0, 10.0], [5.0, 11.0]]
+B @ A shape: (3, 3) -> order matters: A@B is (2,2), B@A is (3,3)
+B @ A: [[1.0, 2.0, 3.0], [4.0, 5.0, 6.0], [5.0, 7.0, 9.0]]
+Q shape: (1, 2, 4) | K shape: (1, 3, 4) | K.transpose(-2,-1) shape: (1, 4, 3)
+Q @ K^T -> scores shape: (1, 2, 3) (batch=1, 2 queries x 3 keys)
+scores[0]: [[2.0, 0.0, 1.0], [0.0, 2.0, 1.0]]
+manual scores[0,1,2] = q1 dot k2 = 0*1 + 1*1 + 0*0 + 1*0 = 1.0 | tensor: 1.0
+MiniMind: xq [B,8,T,96] @ xk^T [B,8,96,T] -> scores [B,8,T,T]; the 96 dims are summed away.</div>
+
+  <h3>3.1 一行点一列，形状先过关</h3>
+  <p>矩阵就是按行、列排好的一批数字。两个矩阵做<strong>矩阵乘法（matrix multiplication）</strong>时，结果第 <code>i</code> 行第 <code>j</code> 列的元素，等于「左边第 <code>i</code> 行」和「右边第 <code>j</code> 列」的点积。因此：</p>
+  <div class="note">
+    <span class="label">形状规则（最重要的检查）</span>
+    <p><code>(m, k) @ (k, n) → (m, n)</code>：左边最后一维必须等于右边倒数第二维；乘积结果保留外侧两个维度。例如 <code>(2, 3) @ (3, 2) → (2, 2)</code>。</p>
+  </div>
+  <p>对脚本里的 <code>A = [[1,2,3],[4,5,6]]</code>、<code>B = [[1,0],[0,1],[1,1]]</code>：<code>C[0,0] = 1×1 + 2×0 + 3×1 = 4</code>；<code>C[0,1] = [1,2,3] · [0,1,1] = 5</code>；<code>C[1,0] = [4,5,6] · [1,0,1] = 10</code>；<code>C[1,1] = [4,5,6] · [0,1,1] = 11</code>。这就是手算 <code>A @ B</code> 的全部过程，脚本用 <code>torch.allclose</code> 验证了它和 PyTorch 完全一致。</p>
+
+  <h3>3.2 转置：行列互换</h3>
+  <p><strong>转置（transpose）</strong>把矩阵的行变成列、列变成行：<code>A</code> 形状 <code>(2, 3)</code>，<code>A.T</code> 形状 <code>(3, 2)</code>。在 PyTorch 里对任意维张量写 <code>x.transpose(-2, -1)</code>，表示只交换最后两个维度，前面的 batch 维度原封不动——这是注意力代码里的标准写法。</p>
+  <p>矩阵乘法<strong>不满足交换律</strong>：<code>A @ B</code> 是 <code>(2, 2)</code>，<code>B @ A</code> 是 <code>(3, 3)</code>，连形状都不同。所以不要凭感觉调换左右顺序；永远先写形状，检查 <code>k</code> 是否对得上。</p>
+
+  <h3>3.3 批量矩阵乘法与 QK^T</h3>
+  <p>当张量超过二维时，前面的维度都当作<strong>批量（batch）</strong>维，各自独立做矩阵乘法：<code>(..., m, k) @ (..., k, n) → (..., m, n)</code>。脚本用 <code>Q (1,2,4)</code> 和 <code>K (1,3,4)</code> 模拟 2 个 query 和 3 个 key，每个向量 4 维：</p>
+  <ul>
+    <li>先把 <code>K</code> 转置成 <code>K^T (1,4,3)</code>：最后一维从「每个 key 的 4 维」变成「3 个 key，每个 key 在对应维度上的值」。</li>
+    <li><code>Q @ K^T</code>：<code>(1,2,4) @ (1,4,3) → (1,2,3)</code>。结果第 <code>i</code> 行第 <code>j</code> 列正是 <code>q_i · k_j</code>，共 <code>2 × 3 = 6</code> 个分数。</li>
+    <li>脚本抽查 <code>scores[0,1,2]</code>：<code>q1 = [0,1,0,1]</code>、<code>k2 = [1,1,0,0]</code>，手算点积 <code>1.0</code>，与张量值一致。</li>
+  </ul>
+  <p>MiniMind 每个注意力头里，<code>xq</code> 形状是 <code>[B, 8, T, 96]</code>，<code>xk.transpose(-2,-1)</code> 是 <code>[B, 8, 96, T]</code>，相乘得到 <code>scores [B, 8, T, T]</code>：每个 query 位置对每个 key 位置各有一个分数。内维 <code>96</code>（每个头的维度）在点积中被求和消掉，源码 <code>scores = (xq @ xk.transpose(-2, -1)) / math.sqrt(self.head_dim)</code> 做的正是这件事，只多了一步缩放。</p>
+
+  <div class="note action">
+    <span class="label">顺手对一下 P01 的 Linear</span>
+    <p><code>nn.Linear(768, 6400)</code> 存的权重 <code>W</code> 是 <code>[out=6400, in=768]</code>，每行对应一个输出。输入 <code>hidden [1, 5, 768]</code> 时，写不出 <code>hidden @ W</code>（<code>(1,5,768) @ (6400,768)</code> 内维对不上），要写成 <code>hidden @ W.T</code>：<code>(1,5,768) @ (768,6400) → (1,5,6400)</code>。每个 token 位置各自和 6400 行做点积。这就是 P01 里 <code>y = x @ W.T + b</code> 的矩阵批量版。</p>
+  </div>
+
+  <h2 id="outer"><span class="h-num">04</span>外积与秩-1：矩阵乘法的另一种读法</h2>
+  <p>脚本第 3 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 3 段</span>u.unsqueeze(1) shape: (3, 1) | v.unsqueeze(0) shape: (1, 2)
+outer u v^T shape: (3, 2) | values: [[4.0, 5.0], [8.0, 10.0], [12.0, 15.0]]
+matches torch.outer: True | rank: 1
+k=0: col0(A) [1.0, 4.0] outer row0(B) [1.0, 0.0] -> [[1.0, 0.0], [4.0, 0.0]]
+k=1: col1(A) [2.0, 5.0] outer row1(B) [0.0, 1.0] -> [[0.0, 2.0], [0.0, 5.0]]
+k=2: col2(A) [3.0, 6.0] outer row2(B) [1.0, 1.0] -> [[3.0, 3.0], [6.0, 6.0]]
+sum of rank-1 pieces == A @ B: True
+Every piece has rank 1; the inner dimension k=3 is how many rank-1 pieces you add.</div>
+
+  <p>点积（内积）把两个向量变成<strong>一个数</strong>；<strong>外积（outer product）</strong>把两个向量变成<strong>一整个矩阵</strong>：一个列向量 <code>u [m, 1]</code> 乘一个行向量 <code>v^T [1, n]</code>，得到 <code>[m, n]</code> 的矩阵。在代码里要先用 <code>unsqueeze</code> 补出这两个维度：<code>u.unsqueeze(1) @ v.unsqueeze(0)</code>，或者直接用 <code>torch.outer(u, v)</code>。</p>
+  <ul>
+    <li>外积结果的第 <code>i</code> 行 = <code>u[i]</code> × <code>v</code>。脚本里 <code>u=[1,2,3]</code>、<code>v=[4,5]</code>，得到三行 <code>[4,5]</code>、<code>[8,10]</code>、<code>[12,15]</code>，每一行都是 <code>[4,5]</code> 的倍数。</li>
+    <li>因此它的所有行都在同一条方向上，<strong>秩（rank）为 1</strong>。存它其实不用 <code>m × n</code> 个数，只存 <code>u</code> 和 <code>v</code> 共 <code>m + n</code> 个数就够了。</li>
+  </ul>
+  <p>更有用的是反过来读矩阵乘法：<code>A @ B</code> 的结果可以拆成「<code>A</code> 的第 <code>k</code> 列」乘「<code>B</code> 的第 <code>k</code> 行」的外积，再把所有 <code>k</code> 加起来：</p>
+  <div class="note">
+    <span class="label">按列 × 行展开</span>
+    <p><code>A @ B = Σ_k (A 的第 k 列) ⊗ (B 的第 k 行)</code>。脚本用三块秩-1 矩阵相加，精确还原了 <code>A @ B = [[4,5],[10,11]]</code>。</p>
+  </div>
+  <p>所以矩阵乘法中的内维 <code>k</code> 不只是「要对上的数字」：它还是<strong>最多能叠加多少块秩-1 矩阵</strong>。若 <code>A</code> 是 <code>(m, k)</code>、<code>B</code> 是 <code>(k, n)</code>，那么 <code>A @ B</code> 的秩不会超过 <code>k</code>，也不会超过 <code>A</code> 或 <code>B</code> 的秩——这正是 LoRA 的数学基础。</p>
+
+  <h2 id="rank"><span class="h-num">05</span>秩：矩阵有几个独立方向</h2>
+  <p>脚本第 4 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 4 段</span>M1 rows are multiples of row0 -> rank: 1
+M2 has two independent rows -> rank: 2
+M3 has three independent rows -> rank: 3
+All three have shape (3, 3); rank counts independent directions, not entries.
+B (6,2) @ A (2,5) -> W shape: (6, 5) | rank: 2 (&lt;= 2)</div>
+
+  <p><strong>秩（rank）</strong>描述一个矩阵里有多少行（或列）是真正相互独立的，也就是它作为线性变换能保留多少「独立方向」。看脚本里三个都是 <code>(3,3)</code> 的矩阵：</p>
+  <ul>
+    <li><code>M1</code>：第二行是第一行的 2 倍，第三行是第一行的 3 倍，全部挤在一个方向 → 秩 1。</li>
+    <li><code>M2</code>：第二行仍是第一行的 2 倍，但第三行 <code>[1,0,1]</code> 与第一行无关 → 秩 2。</li>
+    <li><code>M3</code>：三行相互独立（第三行不能由前两行拼出来）→ 秩 3。</li>
+  </ul>
+  <p>可以用 <code>torch.linalg.matrix_rank(M)</code> 让 PyTorch 算。秩有几个必须记住的性质：</p>
+  <ol>
+    <li><strong>秩不是形状</strong>：三个矩阵都是 <code>(3,3)</code>，但秩可以是 1、2、3。同理，<code>[768,768]</code> 的矩阵也可能只有低秩。</li>
+    <li><strong>秩 ≤ min(行数, 列数)</strong>：<code>(6,5)</code> 的矩阵秩最多 5。</li>
+    <li><strong>乘积的秩被内维卡住</strong>：<code>B (6,2) @ A (2,5)</code> 得到 <code>(6,5)</code>，虽然结果有 30 个数字，但秩只有 2——所有信息只来自 2 个独立方向。一般地，<code>rank(A @ B) ≤ min(rank(A), rank(B))</code>。</li>
+  </ol>
+
+  <div class="note insight">
+    <span class="label">几何图景：矩阵是线性变换</span>
+    <p>把矩阵 <code>M</code> 乘到列向量 <code>x</code> 上（<code>y = M x</code>），就是从输入向量 <code>x</code> 得到输出向量 <code>y</code> 的<strong>线性变换（linear transformation）</strong>：矩阵的每一列告诉你「对应的基方向被送到了哪里」。在 2 维空间里，秩 2 的矩阵把平面完整映到平面；秩 1 的矩阵把整个平面压扁到一条直线上（所有输出都落在同一个方向）。在 MiniMind 里，一个 <code>[768, 768]</code> 的投影把 768 维表示变到另一个 768 维表示，而 LoRA 的 <code>B·A</code> 只能在这个空间里添加「最多 r 个方向」的改动。</p>
+  </div>
+
+  <h2 id="lowrank"><span class="h-num">06</span>低秩分解与 LoRA：为什么能省参数</h2>
+  <p>脚本第 5 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 5 段</span>W shape: (64, 64) | number of singular values: 64 | full params: 4096
+rank-1: stored as B(64,1) + A(1,64) = 128 params | captured energy = 0.0617 | relative error = 0.9687
+rank-2: stored as B(64,2) + A(2,64) = 256 params | captured energy = 0.1164 | relative error = 0.9400
+rank-4: stored as B(64,4) + A(4,64) = 512 params | captured energy = 0.2124 | relative error = 0.8875
+rank-8: stored as B(64,8) + A(8,64) = 1024 params | captured energy = 0.3776 | relative error = 0.7889
+MiniMind LoRA on 768x768 Linear (q_proj/o_proj), rank=8: A(8x768) + B(768x8) = 12288 params = 2.08% of 589824
+MiniMind LoRA on 768x768 Linear (q_proj/o_proj), rank=16: A(16x768) + B(768x16) = 24576 params = 4.17% of 589824
+exact rank-4 (32,32) matrix: matrix_rank = 4 | SVD rank-4 reconstructs allclose: True</div>
+
+  <h3>6.1 低秩分解：用两个细长矩阵代替一个大矩阵</h3>
+  <p>如果一个 <code>[out, in]</code> 的矩阵 <code>ΔW</code> 的秩最多是 <code>r</code>，它就可以写成两个小矩阵的乘积：</p>
+  <div class="note">
+    <span class="label">低秩分解（low-rank factorization）</span>
+    <p><code>ΔW [out, in] = B [out, r] @ A [r, in]</code>，其中 <code>r</code> 远小于 <code>out</code> 和 <code>in</code>。参数量从 <code>out × in</code> 降到 <code>r × (out + in)</code>。</p>
+  </div>
+  <p>脚本用奇异值分解（SVD）演示「低秩近似」：任何矩阵 <code>W</code> 都可以写成 <code>U Σ V^T</code>，只保留最大的 <code>r</code> 个奇异值，就得到秩最多为 <code>r</code> 的最佳近似 <code>W_r</code>。对脚本里那个 64×64 的<strong>随机</strong>矩阵，奇异值差不多均匀分散在 64 个方向上，所以只留 8 个时只捕获了约 37.76% 的能量，相对误差 0.7889——这说明「低秩近似」的效果取决于矩阵本身是否集中在少数方向。而如果矩阵本来就是用 <code>B(32,4) @ A(4,32)</code> 造出来的，它的秩正好是 4，保留 4 个奇异值就能几乎完全还原（<code>allclose: True</code>）。</p>
+
+  <h3>6.2 LoRA：不压缩 W，而是学一个低秩增量</h3>
+  <p>LoRA 不是把原来的 <code>W</code> 近似成低秩矩阵，而是<strong>冻结完整的 W，只训练一个低秩增量</strong>。打开 <code>minimind/model/model_lora.py</code>：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>model_lora.py · 节选</span><span>LoRA 的定义与合并</span></div>
+<pre><code><span class="tok-key">class</span> LoRA(nn.Module):
+    <span class="tok-key">def</span> __init__(self, in_features, out_features, rank, lora_alpha=<span class="tok-str">None</span>):
+        scaling = (rank <span class="tok-key">if</span> lora_alpha <span class="tok-key">is</span> <span class="tok-str">None</span> <span class="tok-key">else</span> lora_alpha) / rank
+        self.A = nn.Linear(in_features, rank, bias=<span class="tok-str">False</span>)   <span class="tok-comment"># A.weight: [rank, in]</span>
+        self.B = nn.Linear(rank, out_features, bias=<span class="tok-str">False</span>)  <span class="tok-comment"># B.weight: [out, rank]</span>
+        self.B.weight.data.zero_()                          <span class="tok-comment"># 初始增量为 0</span>
+
+    <span class="tok-key">def</span> forward(self, x):
+        <span class="tok-key">return</span> self.B(self.A(x)) * self.scaling
+
+<span class="tok-comment"># 合并：scaling = lora_alpha / rank（lora_alpha 缺省时为 1.0）</span>
+delta = (module.lora.B.weight.data.float() @ module.lora.A.weight.data.float()) * module.lora.scaling
+state_dict[...] += delta</code></pre>
+  </div>
+  <ul>
+    <li><strong>前向形状</strong>：<code>x [B, T, 768]</code> 先经过 <code>A</code> 变成 <code>[B, T, r]</code>，再经过 <code>B</code> 回到 <code>[B, T, 768]</code>。中间 <code>r</code> 越窄，参数量越少。</li>
+    <li><strong>增量形状</strong>：<code>B.weight [768, r] @ A.weight [r, 768] → ΔW [768, 768]</code>，秩最多为 <code>r</code>。脚本里 <code>r=8</code> 时 <code>matrix_rank(delta) = 8</code>。</li>
+    <li><strong>初值=原模型</strong>：<code>A</code> 随机初始化，<code>B</code> 全零初始化，所以训练开始时 <code>B·A = 0</code>，模型输出与基模完全一致，然后只学这个低秩改动。</li>
+    <li><strong>合并后无额外开销</strong>：推理前可把 <code>W + scaling·(B @ A)</code> 算成一个新的 <code>[768, 768]</code> 权重。脚本验证了「base 输出 + LoRA 旁路输出」与「合并后权重直接输出」一致（<code>True</code>）。</li>
+    <li><strong>MiniMind 里改哪些层</strong>：<code>apply_lora</code> 只给 <code>in_features == out_features</code> 的 <code>nn.Linear</code> 加旁路；注意力里的 <code>q_proj</code> 和 <code>o_proj</code> 都是 768→768，所以被加上。<code>q_proj</code> 完整权重是 <code>768 × 768 = 589,824</code> 个数；<code>rank=8</code> 时 LoRA 只训练 <code>12,288</code> 个，占 <strong>2.08%</strong>；默认 <code>rank=16</code> 时 <code>24,576</code> 个，占 <strong>4.17%</strong>。L10 会跑真实的 LoRA 和合并导出。</li>
+  </ul>
+
+  <div class="note warn">
+    <span class="label">别把「近似 W」和「学习 ΔW」混在一起</span>
+    <p>SVD 截断是在近似<strong>已经存在的 W</strong>，效果取决于奇异值是否集中；LoRA 冻结 <code>W</code> 不动，让训练去<strong>学习一个服务于新任务的低秩 ΔW</strong>，所以不需要 W 本身具有低秩结构。两者共享同一句数学：<code>rank(B @ A) ≤ r</code>，所以 <code>out × in</code> 个数可以被 <code>r × (out + in)</code> 个数参数化。</p>
+  </div>
+
+  <h2 id="minimind"><span class="h-num">07</span>回到 MiniMind：形状全图、小测与下一步</h2>
+  <p>脚本最后一段把本课三处矩阵乘法放回 MiniMind 的形状里验证：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 6 段</span>lm_head: hidden (1,5,768) @ weight.T (768,6400) -> logits: (1, 5, 6400)
+last position logits: (1, 6400) | equals F.linear: True
+attention: q (1,8,5,96) @ k^T (1,8,96,5) -> scores: (1, 8, 5, 5)
+scores[0,0,0,0]: -0.8032 | manual q0 dot k0 / sqrt(96): -0.8032
+LoRA delta = B (768,8) @ A (8,768) -> (768, 768) | rank: 8
+LoRA forward: x (1,5,768) -> A -> (1,5,8) -> B -> (1,5,768)
+base + LoRA output equals merged weight W + scaling * B @ A: True
+W (768,768) is full-rank; B @ A is rank &lt;= 8, so it can only add an 8-direction update.</div>
+
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>用在哪里</th><th>表达式</th><th>左形状</th><th>右形状</th><th>结果形状</th><th>被求和消掉的维</th></tr></thead>
+      <tbody>
+        <tr><td><code>lm_head</code></td><td><code>hidden @ W.T</code></td><td class="num">(1, 5, 768)</td><td class="num">(768, 6400)</td><td class="num">(1, 5, 6400)</td><td>768</td></tr>
+        <tr><td>注意力打分</td><td><code>xq @ xk.transpose(-2,-1)</code></td><td class="num">(1, 8, 5, 96)</td><td class="num">(1, 8, 96, 5)</td><td class="num">(1, 8, 5, 5)</td><td>96</td></tr>
+        <tr><td>LoRA 旁路</td><td><code>x → A → B</code></td><td class="num">(1, 5, 768)</td><td class="num">(1, 5, 8)</td><td class="num">(1, 5, 768)</td><td>8 是瓶颈</td></tr>
+        <tr><td>LoRA 合并</td><td><code>B @ A</code></td><td class="num">(768, 8)</td><td class="num">(8, 768)</td><td class="num">(768, 768)</td><td>8，秩 ≤ 8</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>做矩阵题时，永远按这三步检查：<strong>① 写出两边形状；② 看左边最后一维是否等于右边倒数第二维；③ 结果保留外侧维度</strong>，前面的 batch 维原样保留。遇到 <code>QK^T</code>，先想「每个 query 和每个 key 的对应维做点积」，所以把 K 的最后两维转置；遇到 <code>B @ A</code>，先想「中间那个 r 就是秩的上限」。</p>
+
+  <div class="try">
+    <span class="tag">动手实验 · 读懂一次真实报错</span>
+    <h3>把 <code>K</code> 的转置去掉，直接乘 <code>Q @ K</code></h3>
+    <p>在<strong>工作区根目录</strong>运行下面这条命令，先自己读报错，再判断是哪两个维度对不上：</p>
+    <div class="code">
+      <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>shape mismatch</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> -c "import torch; q=torch.randn(1,8,5,96); k=torch.randn(1,8,5,96); print((q @ k).shape)"</code></pre>
+    </div>
+    <details>
+      <summary>看完报错再展开：为什么错、怎么改？</summary>
+      <p>报错会提示两个张量的形状分别是 <code>(1,8,5,96)</code> 和 <code>(1,8,5,96)</code>，不能相乘：左边最后一维是 <code>96</code>，右边倒数第二维是 <code>5</code>，<code>96 ≠ 5</code>。改成 <code>q @ k.transpose(-2, -1)</code> 后，右边形状变成 <code>(1,8,96,5)</code>，<code>96 = 96</code>，结果是 <code>(1,8,5,5)</code>：每个 query 位置对每个 key 位置一个分数。记住 <code>transpose(-2, -1)</code> 只交换最后两个维度，batch 头 <code>(1,8)</code> 不动。</p>
+    </details>
+  </div>
+
+  <p>不翻上面的内容，独立作答。选完立即有反馈，四题都答完显示最终结果。</p>
+
+  <div class="quiz" data-quiz-id="p02-check" data-perfect="全对：形状规则、点积、QK^T 与 LoRA 的低秩直觉已经打通。" data-retry="回到对应小节，对照脚本输出再核对一遍，然后点「重做」。">
+    <div class="quiz-head">
+      <span class="quiz-kicker">Retrieval · 4 questions</span>
+      <h2>补课 P02 · 检查理解</h2>
+      <p>四题都答完才会显示最终结果；错哪题，就回到对应小节再看一眼。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="b">
+      <p class="q-text"><span class="q-num">01</span><code>a = [3, 4]</code>、<code>b = [1, 2]</code>，点积 <code>a · b</code> 等于多少？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">10</button>
+        <button class="quiz-option" data-choice="b">11</button>
+        <button class="quiz-option" data-choice="c">7</button>
+        <button class="quiz-option" data-choice="d">5</button>
+      </div>
+      <p class="quiz-explain" hidden>点积是逐项相乘再相加：<code>3×1 + 4×2 = 3 + 8 = 11</code>。答案是单个标量，不是向量。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="d">
+      <p class="q-text"><span class="q-num">02</span>形状 <code>(2, 3)</code> 的矩阵乘形状 <code>(3, 4)</code> 的矩阵，结果形状是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">(2, 3)</button>
+        <button class="quiz-option" data-choice="b">(3, 3)</button>
+        <button class="quiz-option" data-choice="c">(4, 2)</button>
+        <button class="quiz-option" data-choice="d">(2, 4)</button>
+      </div>
+      <p class="quiz-explain" hidden>规则是 <code>(m, k) @ (k, n) → (m, n)</code>：内维 <code>3 = 3</code> 对得上，保留外侧的 <code>2</code> 和 <code>4</code>，得到 <code>(2, 4)</code>。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="a">
+      <p class="q-text"><span class="q-num">03</span>注意力里 <code>xq</code> 形状是 <code>[B, 8, T, 96]</code>，<code>xq @ xk.transpose(-2, -1)</code> 得到什么形状？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">[B, 8, T, T]</button>
+        <button class="quiz-option" data-choice="b">[B, 8, 96, 96]</button>
+        <button class="quiz-option" data-choice="c">[B, 8, T, 96]</button>
+        <button class="quiz-option" data-choice="d">[B, 8, 96, T]</button>
+      </div>
+      <p class="quiz-explain" hidden><code>xk</code> 是 <code>[B,8,T,96]</code>，<code>transpose(-2,-1)</code> 后变成 <code>[B,8,96,T]</code>；再与 <code>[B,8,T,96]</code> 相乘，内维 96 被求和消掉，得到 <code>[B,8,T,T]</code>：每个 query 位置对每个 key 位置一个分数。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="c">
+      <p class="q-text"><span class="q-num">04</span>关于 MiniMind 的 LoRA，下面哪句正确？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">把 W 本身压缩成秩 8 近似</button>
+        <button class="quiz-option" data-choice="b">训练全部参数只减小学习率</button>
+        <button class="quiz-option" data-choice="c">冻结 W，只训练低秩增量 B·A</button>
+        <button class="quiz-option" data-choice="d">合并后推理时额外计算 B·A</button>
+      </div>
+      <p class="quiz-explain" hidden>LoRA 冻结原始权重 <code>W</code>，只训练两个小矩阵 <code>A [r, in]</code> 和 <code>B [out, r]</code>，增量 <code>ΔW = scaling·B·A</code> 的秩最多为 <code>r</code>；推理前可把 <code>ΔW</code> 合并回 <code>W</code>，不再有额外计算。</p>
+    </div>
+
+    <div class="quiz-footer">
+      <span class="quiz-result" aria-live="polite"></span>
+      <span class="quiz-score">答对 0 / 4</span>
+      <button class="quiz-reset" type="button">重做</button>
+    </div>
+  </div>
+
+  <section class="recall" aria-label="离堂回忆">
+    <span class="label">离堂回忆 · 先别翻上面</span>
+    <h2>用 30 秒讲清：一个分数和一次参数节省，分别从哪里来</h2>
+    <p>向自己（或者直接在对话里告诉我）解释：一个 <code>[768]</code> 的 hidden 向量怎样变成 6400 个 token 分数中的一个？一个 <code>[768, 768]</code> 的 LoRA 增量为什么只需要 <code>768×8 + 8×768</code> 个数？请至少用上这些词中的五个：<strong>点积、范数、余弦、矩阵乘法、转置、外积、秩、低秩分解、LoRA</strong>。</p>
+    <p>再回答两个小问题：<strong>为什么注意力里必须写 <code>xk.transpose(-2, -1)</code>？</strong> 以及 <strong>为什么 <code>rank(B·A) ≤ r</code>？</strong></p>
+    <details>
+      <summary>展开参考答案（先自己答一遍）</summary>
+      <p><strong>主问题：</strong><code>lm_head</code> 的权重 <code>W</code> 是 <code>[6400, 768]</code>，每一行对应一个候选 token。hidden 向量和每一行做<strong>点积</strong>（对应位置相乘再相加），768 个数被压成一个分数，所以 768 维 hidden 得到 6400 个分数；写成矩阵乘就是 <code>hidden @ W.T</code>，用<strong>转置</strong>让形状从 <code>[1,768]</code>、<code>[768,6400]</code> 得到 <code>[1,6400]</code>。LoRA 不训练完整的 <code>W</code>，而是学<strong>低秩分解</strong> <code>B [768,8] @ A [8,768]</code>：两个小矩阵分别把 768 维压到 8 维、再升回 768 维，参数量是 <code>768×8 + 8×768 = 12,288</code>，仅为完整矩阵 589,824 的 2.08%；因为 <code>B·A</code> 是 <code>out</code> 个列与 <code>in</code> 个行的<strong>外积</strong>叠加、内维只有 8，所以它的<strong>秩</strong>最多是 8。范数和余弦用来衡量向量长度与方向相似度，点积本身受长度影响。</p>
+      <p><strong>为什么注意力要转置 <code>K</code>：</strong><code>xq</code> 是 <code>[B,8,T,96]</code>，<code>xk</code> 也是 <code>[B,8,T,96]</code>。要算每个 query 和每个 key 的 96 维点积，需要让内维是 96：把 <code>xk</code> 的最后两维交换成 <code>[B,8,96,T]</code> 后，<code>(...,T,96) @ (...,96,T) → (...,T,T)</code>，结果的第 i 行第 j 列正好是 <code>q_i · k_j</code>；不转置的话内维 96 和 5/ T 对不上，直接报形状错误。</p>
+      <p><strong>为什么 <code>rank(B·A) ≤ r</code>：</strong>按「列 × 行」展开，<code>B [out,r] @ A [r,in]</code> 是 r 个秩-1 外积相加：<code>Σ_{k=1..r} B 的第 k 列 ⊗ A 的第 k 行</code>。最多只有 r 个独立方向，所以乘积的秩不可能超过内维 r（也不会超过 B 或 A 的秩）。</p>
+    </details>
+  </section>
+
+  <div class="note source">
+    <span class="label">首选主源阅读 · 读完再回来</span>
+    <p><strong>几何直觉（第一优先）</strong>：3Blue1Brown 的 <a href="https://www.3blue1brown.com/topics/linear-algebra">Essence of linear algebra</a> 系列动画。只看前四集就够：<em>Vectors</em>、<em>Linear combinations, span, basis</em>、<em>Linear transformations and matrices</em>、<em>Matrix multiplication as composition</em>；其中「矩阵乘法 = 变换的复合」正对应本课的「行点列」和「列 × 行」。想更系统可看 <a href="https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/">MIT OCW 18.06 Linear Algebra</a>（重点第 1–5 讲：消元、乘法、逆、LU、转置与置换）。</p>
+    <p><strong>回到仓库</strong>：读 <a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a> 的 <code>Attention.forward</code>（约 111–134 行），找出 <code>xq @ xk.transpose(-2, -1)</code> 并说出两边形状；再读 <a href="../minimind/model/model_lora.py">minimind/model/model_lora.py</a> 的 <code>LoRA</code> 与 <code>merge_lora</code>（约 6–20、59–70 行），确认 <code>A</code>、<code>B</code> 的权重形状与 <code>B @ A</code> 的方向。术语查 <a href="../reference/glossary.html">术语表</a>，路线查 <a href="../reference/course-map.html">课程地图</a>，更多主源查 <a href="../RESOURCES.md">RESOURCES.md</a>。</p>
+  </div>
+
+  <div class="note action">
+    <span class="label">补完回主线</span>
+    <p>P02 是插入课：现在回到你插入它的地方——<strong><a href="./0003-model-skeleton-and-parameter-ledger.html">L03 · 模型骨架与参数账本</a></strong>。重新看一遍参数账本里的 <code>[out, in]</code> 权重形状和 <code>lm_head</code> 的「逐行点积」，你会知道每个数字为什么在那里。</p>
+    <p>如果你是从 L04 或 L10 临时插入的，也可以直接回去：<strong>L04 的 <code>QK^T</code></strong> 已经能读出 <code>[B,8,T,T]</code>；<strong>L10 的 LoRA</strong> 已经能解释 <code>B·A</code> 为什么只有 <code>r</code> 个自由度。下一步可以回复「继续 L04」，或者如果对梯度和链式法则没感觉，说「插入 P04」；对「打分怎么变概率」没感觉，说「插入 P03」。</p>
+  </div>
+
+  <nav class="lesson-nav" aria-label="课程导航">
+    <a class="nav-card" href="./0003-model-skeleton-and-parameter-ledger.html">
+      <span class="nk">← 回到插入点</span>
+      <strong>L03 · 模型骨架与参数账本</strong>
+    </a>
+    <a class="nav-card next" href="../reference/course-map.html">
+      <span class="nk">看路线 →</span>
+      <strong>课程地图：L04 与其余 P 系列补课</strong>
+    </a>
+  </nav>
+
+  <div class="ask-teacher">
+    <span class="label">我是你的老师，随时打断</span>
+    <p>如果哪一步卡住，直接问我，不用先组织得很完整。比如：「为什么矩阵乘法要行点列？」「<code>transpose(-2,-1)</code> 的 -2 和 -1 怎么数？」「为什么 <code>rank(A@B) ≤ min(rank A, rank B)</code>？」「LoRA 为什么把 B 初始化为 0？」我会先补这一小块，再带你回主线。</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 按需补课 P02</span>
+    <span><a href="../reference/course-map.html">课程地图</a> · <a href="../reference/glossary.html">术语表</a> · <a href="./0003-model-skeleton-and-parameter-ledger.html">回到 L03</a></span>
+  </footer>
+</div>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/code-copy.js"></script>
+</body>
+</html>

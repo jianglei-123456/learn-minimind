@@ -15,6 +15,7 @@
       <a href="./glossary.html">术语表</a>
       <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
       <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
     </nav>
   </header>
 
@@ -24,8 +25,8 @@
     <div class="hero-rule"></div>
     <p class="lede">主线 18 课，每一课是一个<strong>完整能力单元</strong>，不是「一个文件一课」。先跑通可验证的结果，再补原理；不按学习时长切课。遇到不懂的前置概念，就插入 P 系列补课，补完回到主线。</p>
     <div class="chips">
-      <span class="chip accent">当前进度：L01–L02 已上线</span>
-      <span class="chip">L03–L18 待开课</span>
+      <span class="chip accent">当前进度：L01–L03 已上线</span>
+      <span class="chip">L04–L18 待开课</span>
       <span class="chip gold">全链路复现 + 垂域 LoRA 实操</span>
       <span class="chip rust">代码基线 6c774d8</span>
     </div>
@@ -48,7 +49,7 @@
 
   <div class="note insight">
     <span class="label">怎么用这张图</span>
-    <p>从 <a href="../lessons/0001-run-minimind-inference.html">L01</a> 开始，学完接着 <a href="../lessons/0002-tokenizer-and-chat-template.html">L02</a>，一课一课往下走即可。每课先看「学完能做什么」，再看「直接依赖」；如果某一课的概念让你发懵，直接把对应 P 课名或编号发给我，例如「插入 P07」，我们先补那一段，再回来继续主线。</p>
+    <p>从 <a href="../lessons/0001-run-minimind-inference.html">L01</a> 开始，学完接着 <a href="../lessons/0002-tokenizer-and-chat-template.html">L02</a>、<a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">L03</a>，一课一课往下走即可。每课先看「学完能做什么」，再看「直接依赖」；如果某一课的概念让你发懵，直接把对应 P 课名或编号发给我，例如「插入 P07」，我们先补那一段，再回来继续主线。</p>
   </div>
 
   <section class="stage" id="stage-0">
@@ -94,16 +95,18 @@
         <span class="lc-cta">进入第 2 课 →</span>
       </a>
 
-      <article class="lesson-card planned" id="l03">
-        <div class="lc-top"><span class="lc-code">L03</span><span class="lc-status">待开课</span></div>
+      <a class="lesson-card current" id="l03" href="../lessons/0003-model-skeleton-and-parameter-ledger.html">
+        <div class="lc-top"><span class="lc-code">L03 · 已上线</span><span class="lc-status live">可学</span></div>
         <div class="lesson-title">模型骨架与参数账本</div>
         <p class="lesson-win">画出 <code>input_ids → embedding → 8×Block → norm → lm_head</code> 的形状流；手算并核对 63.91M 参数与权重绑定。</p>
         <div class="lc-meta">
           <span class="tag src">model_minimind.py</span>
+          <span class="tag src">config.json</span>
           <span class="tag dep">依赖 L02</span>
           <span class="tag p">可补 P01 · P02</span>
         </div>
-      </article>
+        <span class="lc-cta">进入第 3 课 →</span>
+      </a>
 
       <article class="lesson-card planned" id="l04">
         <div class="lc-top"><span class="lc-code">L04</span><span class="lc-status">待开课</span></div>
@@ -323,7 +326,7 @@
 
   <section id="prereq-pool">
     <h2 style="margin-top:3.4rem;"><span class="h-num">P</span>按需补充池：卡在哪，就补哪</h2>
-    <p>这些课<strong>不默认全部学习</strong>。它们像工具箱：主线课里如果某个数学或 PyTorch 概念让你卡住，直接说「插入 P07」，我就先写并带你补这一块，再回到主线。每张卡片列出了「什么时候插入」的信号。当前 <strong>P01 已上线</strong>，点卡片进入；其余 P 课按需落成。</p>
+    <p>这些课<strong>不默认全部学习</strong>。它们像工具箱：主线课里如果某个数学或 PyTorch 概念让你卡住，直接说「插入 P07」，我就先写并带你补这一块，再回到主线。每张卡片列出了「什么时候插入」的信号。当前 <strong>P01–P02 已上线</strong>，点卡片进入；其余 P 课按需落成。</p>
 
     <div class="p-grid">
       <a class="p-card live" href="../lessons/p01-pytorch-minimum.html">
@@ -333,11 +336,12 @@
         <p class="p-cta">进入补课 P01 →</p>
       </a>
 
-      <article class="p-card">
-        <div class="p-top"><span class="p-code">P02</span><h3>向量、矩阵与线性变换</h3></div>
-        <p>点积、矩阵乘法、转置、外积、范数、秩、低秩分解的几何直觉。</p>
+      <a class="p-card live" href="../lessons/p02-vectors-and-matrices.html">
+        <div class="p-top"><span class="p-code">P02 · 已上线</span><span class="p-status">可学</span><h3>向量、矩阵与线性变换</h3></div>
+        <p>点积、范数与余弦、矩阵乘法与转置、外积、秩、低秩分解与 LoRA 的几何直觉。</p>
         <p class="p-when"><b>插入信号：</b>L03 参数形状、L04 的 QKᵀ、L10 的 <code>B·A</code> 发懵。</p>
-      </article>
+        <p class="p-cta">进入补课 P02 →</p>
+      </a>
 
       <article class="p-card">
         <div class="p-top"><span class="p-code">P03</span><h3>概率、Softmax 与交叉熵</h3></div>

@@ -15,6 +15,7 @@
       <a href="../reference/glossary.html">术语表</a>
       <a href="./0001-run-minimind-inference.html">第 1 课</a>
       <a href="./0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="./0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
     </nav>
   </header>
 
@@ -428,7 +429,7 @@ TRAINED (loss):    '&lt;think&gt;\n\n&lt;/think&gt;\n\n大语言模型是能够�
 
   <div class="note action">
     <span class="label">下一课与补课</span>
-    <p><strong>下一课 L03：模型骨架与参数账本</strong>（待开课）。回复「继续 L03」，我们会把今天看到的 6400 个输入 token 送进 <code>embedding</code>、8 层 Block 和 <code>lm_head</code>，画出完整形状流，并手算 63.91M 参数是从哪里来的。</p>
+    <p><strong>下一课 <a href="./0003-model-skeleton-and-parameter-ledger.html">L03：模型骨架与参数账本</a></strong>已上线。我们会把今天看到的 6400 个输入 token 送进 <code>embedding</code>、8 层 Block 和 <code>lm_head</code>，画出完整形状流，并手算 63.91M 参数与权重绑定。</p>
     <p>如果本课有哪块发懵：<strong><a href="./p01-pytorch-minimum.html">插入 P01</a></strong>（已上线：PyTorch 最小实践）补 <code>input_ids</code>/张量操作与训练循环；<strong>「插入 P03」</strong>补交叉熵、<code>-100</code> 为什么会被忽略；或者直接问我：「<code>apply_chat_template</code> 里的 Jinja 看不懂」「为什么工具返回要包成 user 角色？」</p>
   </div>
 
@@ -437,9 +438,9 @@ TRAINED (loss):    '&lt;think&gt;\n\n&lt;/think&gt;\n\n大语言模型是能够�
       <span class="nk">← 上一课</span>
       <strong>L01 · 让 MiniMind 开口说话</strong>
     </a>
-    <a class="nav-card next" href="../reference/course-map.html">
-      <span class="nk">看路线 →</span>
-      <strong>L03 模型骨架与参数账本（待开课）</strong>
+    <a class="nav-card next" href="./0003-model-skeleton-and-parameter-ledger.html">
+      <span class="nk">下一课 →</span>
+      <strong>L03 · 模型骨架与参数账本</strong>
     </a>
   </nav>
 

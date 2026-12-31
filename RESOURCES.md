@@ -8,6 +8,10 @@
   模型唯一真相源：RMSNorm、RoPE/YaRN、Attention（含 GQA/QK-Norm/KV Cache）、SwiGLU、MoE、CausalLM 与 `generate`。适用：L03–L07。
 - [Docs: PyTorch "Learn the Basics"](https://pytorch.org/tutorials/beginner/basics/intro.html)
   PyTorch 官方入门教程，只看 Tensors、Autograd、Optimizing Model Parameters 三节即可。适用：P01、L08；细节 API 查 [官方文档](https://pytorch.org/docs/stable/index.html)。
+- [Video: 3Blue1Brown — "Essence of linear algebra"](https://www.3blue1brown.com/topics/linear-algebra)
+  线性代数的几何直觉动画系列；重点看 vectors、linear transformations and matrices、matrix multiplication as composition。适用：P02、L04、L10。
+- [Course: MIT OCW 18.06 Linear Algebra](https://ocw.mit.edu/courses/18-06-linear-algebra-spring-2010/)
+  Gilbert Strang 的系统线性代数课；P02 只需第 1–5 讲（消元、矩阵乘法、逆、LU、转置与置换），秩与低秩可回看后面讲最小二乘与 SVD 的章节。
 - [Code: `dataset/lm_dataset.py`](https://github.com/jingyaogong/minimind/blob/master/dataset/lm_dataset.py)
   五种数据集的构造与 mask 规则。适用：L02、L08、L09、L12–L15。
 - [Discussion #611: 模型的 generate 方法说明](https://github.com/jingyaogong/minimind/discussions/611)
@@ -61,7 +65,7 @@
 
 ## Gaps
 
-- 本工作区还没有成体系的数学前置课；P01–P11 是按需插入的补课清单，等用户实际卡住时再写，不预先囤积。
+- 本工作区还没有成体系的数学前置课；P01–P11 是按需插入的补课清单，不预先囤积，目前已上线 P01（PyTorch 最小实践）与 P02（向量、矩阵与线性变换）。
 - 官方未提供「从零到全链路」的逐课练习与自动判题；本工作区的 `labs/` 与 HTML 课需要自建。
 - 仓库默认的 RLAIF 奖励模型是外部的 `internlm2-1_8b-reward`，不在 MiniMind 仓库内；云 GPU 显存与下载成本需在 L13 开课前核实。
 - 暂无中文的、按代码版本持续更新的高质量视频系列；主要以仓库源码 + 原始论文 + Karpathy 课程为准。

@@ -5,10 +5,14 @@
 ## 从哪里开始
 
 - **第 1 课**：[lessons/0001-run-minimind-inference.html](lessons/0001-run-minimind-inference.html)
-- **第 2 课（当前进度）**：[lessons/0002-tokenizer-and-chat-template.html](lessons/0002-tokenizer-and-chat-template.html)
+- **第 2 课**：[lessons/0002-tokenizer-and-chat-template.html](lessons/0002-tokenizer-and-chat-template.html)
+- **第 3 课（当前进度）**：[lessons/0003-model-skeleton-and-parameter-ledger.html](lessons/0003-model-skeleton-and-parameter-ledger.html)
 - **课程地图**：[reference/course-map.html](reference/course-map.html)（文本版：[COURSE.md](COURSE.md)）
 - **术语表**：[reference/glossary.html](reference/glossary.html)
+- **参数账本速查**：[reference/model-anatomy.html](reference/model-anatomy.html)
+- **骨架直觉（零公式）**：[reference/model-intuition.html](reference/model-intuition.html)
 - **按需补课 P01**：[lessons/p01-pytorch-minimum.html](lessons/p01-pytorch-minimum.html)（PyTorch 最小实践）
+- **按需补课 P02**：[lessons/p02-vectors-and-matrices.html](lessons/p02-vectors-and-matrices.html)（向量、矩阵与线性变换）
 - **学习使命与偏好**：[MISSION.md](MISSION.md)、[NOTES.md](NOTES.md)
 - **学习记录**：[learning-records/](learning-records/)
 - **主源与社区**：[RESOURCES.md](RESOURCES.md)
@@ -152,6 +156,6 @@ cd ..
 
 ## 当前进度
 
-- 主线：**L01–L02 已上线**；L03–L18 待开课。
-- 按需依赖课：**P01 已上线**；P02–P11 已规划，尚未落成；卡住时说「插入 Pxx」即可。
-- 下一步：完成第 2 课（或补完 P01），然后回复「继续 L03」。
+- 主线：**L01–L03 已上线**；L04–L18 待开课。
+- 按需依赖课：**P01–P02 已上线**；P03–P11 已规划，尚未落成；卡住时说「插入 Pxx」即可。
+- 下一步：完成第 3 课（或补完 P01/P02），然后回复「继续 L04」。

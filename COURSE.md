@@ -2,7 +2,7 @@
 
 > 规则：主线共 18 课，每一课是一个**完整能力单元**（一个能独立跑通或讲清的小系统），不是「一个文件一课 / 一个函数一课」。学习时间不计入拆分依据。先跑通，再回头补原理。卡住时在对话里要求「插入 Pxx」即可先补依赖，再回主线。
 >
-> 状态：**L01–L02 已上线**，L03–L18 待开课（学完当前课再写下一课）；按需补课 **P01 已上线**，P02–P11 待按需落成。
+> 状态：**L01–L03 已上线**，L04–L18 待开课（学完当前课再写下一课）；按需补课 **P01–P02 已上线**，P03–P11 待按需落成。
 
 ## 主线课程总览
 
@@ -10,7 +10,7 @@
 |---|---|---|---|---|---|---|
 | **L01** | 0 跑起来 | [让 MiniMind 开口说话](lessons/0001-run-minimind-inference.html) | 跑通推理；讲清「对话模板 → token → logits → 概率 → 下一个 token → 拼回输入」的闭环，并读懂追踪脚本输出 | `eval_llm.py`、`model_minimind.py`、`tokenizer_config.json` | 无 | P01、P03 |
 | **L02** | 1 看懂模型 | [Tokenizer 与对话模板](lessons/0002-tokenizer-and-chat-template.html) | 能把任意多轮/工具/思考消息变成 token id，解释 BPE、特殊 token、`apply_chat_template` 与角色边界、assistant-only 标签 | `tokenizer_config.json`、`train_tokenizer.py`、`lm_dataset.py` | L01 | P01 |
-| L03 | 1 看懂模型 | 模型骨架与参数账本 | 画出 `input_ids → embedding → 8×Block → norm → lm_head` 的形状流；手算并核对 63.91M 参数与权重绑定 | `model_minimind.py` | L02 | P01、P02 |
+| **L03** | 1 看懂模型 | [模型骨架与参数账本](lessons/0003-model-skeleton-and-parameter-ledger.html) | 画出 `input_ids → embedding → 8×Block → norm → lm_head` 的形状流；手算并核对 63.91M 参数与权重绑定 | `model_minimind.py` | L02 | P01、P02 |
 | L04 | 1 看懂模型 | 自注意力、GQA 与 RoPE | 手写单头 scaled dot-product attention；解释 causal mask、QK-Norm、8Q/4KV 的 GQA、RoPE/YaRN | `Attention`、`precompute_freqs_cis`、`repeat_kv` | L03 | P02、P03、P07 |
 | L05 | 1 看懂模型 | 前馈网络、RMSNorm 与残差 | 解释 Pre-Norm 残差块、RMSNorm、SwiGLU 三个投影各自作用，并用小张量验证数值 | `RMSNorm`、`FeedForward`、`MiniMindBlock` | L03 | P03、P05 |
 | L06 | 1 看懂模型 | MoE 专家路由与负载均衡 | 讲清 top-1 路由、`norm_topk_prob` 直通估计、aux loss 与 198M-A64M 的含义；核对 MoE 参数账本 | `MOEFeedForward`、`get_model_params` | L05 | P03、P05 |
@@ -66,7 +66,7 @@ flowchart LR
 | 编号 | 按需补充课 | 什么时候插入 | 最小内容 |
 |---|---|---|---|
 | **P01** | [PyTorch 最小实践](lessons/p01-pytorch-minimum.html) | L01 的 `.shape` 看不懂；L03/L08 读 `nn.Module` 吃力 | 张量创建、shape/dtype/device、矩阵乘法、softmax、`nn.Linear`/`nn.Embedding`、`backward()`、`no_grad` |
-| P02 | 向量、矩阵与线性变换 | L03 参数形状、L04 的 QK^T、L10 的低秩分解发懵 | 点积、矩阵乘法、转置、外积、范数、秩、低秩分解的几何直觉 |
+| **P02** | [向量、矩阵与线性变换](lessons/p02-vectors-and-matrices.html) | L03 参数形状、L04 的 QK^T、L10 的低秩分解发懵 | 点积、矩阵乘法、转置、外积、范数、秩、低秩分解的几何直觉 |
 | P03 | 概率、Softmax 与交叉熵 | L01 logits 变概率、L04 权重、L08 loss、L11 KL、L13 ratio 不清楚 | 条件概率、log、softmax、交叉熵、困惑度、KL、采样与数值稳定 |
 | P04 | 导数、梯度下降与 AdamW | L08 看到 `backward()`、学习率、梯度裁剪、累积步数没感觉 | 导数与链式法则直觉、梯度、SGD → AdamW、学习率与 cosine schedule、梯度裁剪/累积 |
 | P05 | 神经网络训练基础 | L05/L08/L09 对激活、归一化、残差、过拟合没有框架 | 神经元与层、激活函数、残差连接、归一化、训练/验证、欠拟合/过拟合、dropout |

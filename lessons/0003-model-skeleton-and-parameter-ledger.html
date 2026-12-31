@@ -1,0 +1,429 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>第 3 课 · 模型骨架与参数账本</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="../reference/course-map.html">课程地图</a>
+      <a href="../reference/glossary.html">术语表</a>
+      <a href="./0001-run-minimind-inference.html">第 1 课</a>
+      <a href="./0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="./0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
+    </nav>
+  </header>
+
+  <header class="hero">
+    <p class="eyebrow">Lesson 03 · Stage 1 · 看懂模型</p>
+    <h1>模型骨架与参数账本</h1>
+    <div class="hero-rule"></div>
+    <p class="subtitle">上一课把消息变成了 token 编号；这一课看编号进入模型之后，形状怎样一步步流动，并亲手算出 63.91M 个参数分别坐在哪里。</p>
+    <div class="chips">
+      <span class="chip accent">主线 L03</span>
+      <span class="chip">前置：L02</span>
+      <span class="chip">卡住可插入 P01 / P02</span>
+      <span class="chip gold">代码：model_minimind.py · config.json</span>
+    </div>
+  </header>
+
+  <div class="note insight">
+    <span class="label">这一课的产出</span>
+    <p>你会跑通 <code>labs/lesson03_model_anatomy.py</code>：<strong>一次 forward 的 6 段形状流</strong>、<strong>逐组件手算并核对 63,912,192 个参数</strong>、<strong>确认 <code>lm_head</code> 与 <code>embed_tokens</code> 共用同一份权重</strong>。结束时，你应该能不看笔记说出：输入 <code>(1, 27)</code> 的 token 编号，为什么最后会变成 <code>(1, 27, 6400)</code> 的 logits，以及 63.91M 这个数字怎样拆到每一层。</p>
+  </div>
+
+  <div class="note source">
+    <span class="label">先建立直觉（零公式）</span>
+    <p>如果「为什么要升维、变换、归一化」还没有画面，可以先读 <a href="../reference/model-intuition.html">模型骨架的直觉：每个部件为什么存在</a>——它不讲公式，只讲每个部件在「token 编号 → 下一个 token 分数」里担什么角色，读完再回来对数字。</p>
+  </div>
+
+  <nav class="toc" aria-label="本课目录">
+    <p class="toc-title">本课路线</p>
+    <ol>
+      <li><a href="#run">先跑：把一次 forward 拆成形状流</a></li>
+      <li><a href="#config">读配置：几个字段定下整个骨架</a></li>
+      <li><a href="#skeleton">骨架：embedding → 8×Block → norm → lm_head</a></li>
+      <li><a href="#ledger">参数账本：63.91M 从哪里来</a></li>
+      <li><a href="#tying">权重绑定：一份权重，两个名字</a></li>
+      <li><a href="#practice">动手、检索小测与下一步</a></li>
+    </ol>
+  </nav>
+
+  <h2 id="run"><span class="h-num">01</span>先跑：把一次 forward 拆成形状流</h2>
+  <p>第 1 课里我们看到：模型输入 <code>(1, 27)</code> 的 token 编号，输出 <code>(1, 27, 6400)</code> 的 logits。中间到底经过了哪些站？在<strong>工作区根目录</strong>运行这一课的小实验：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>labs/lesson03_model_anatomy.py</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> labs\lesson03_model_anatomy.py</code></pre>
+  </div>
+
+  <p>脚本用 6 个很小的 <em>hook</em>（挂模块上的回调）记录真实 forward 中每一站的输出形状。先看第 2 段：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 2 段节选</span>prompt tokens: 27  (single turn, open_thinking=False)
+module         output shape       note
+input_ids      (1, 27)            dtype=torch.int64, token ids
+embed_tokens   (1, 27, 768)       hidden width stays 768
+layers.0       (1, 27, 768)       hidden width stays 768
+layers.3       (1, 27, 768)       hidden width stays 768
+layers.7       (1, 27, 768)       hidden width stays 768
+norm           (1, 27, 768)       hidden width stays 768
+lm_head        (1, 27, 6400)      last dim becomes vocab_size=6400
+logits         (1, 27, 6400)      -&gt; greedy next token: 565 ('大')
+Structure: input_ids -&gt; embed_tokens -&gt; 8 x Block -&gt; final norm -&gt; lm_head -&gt; logits</div>
+
+  <p>三个观察，先记住画面，细节后面几节再补：</p>
+  <ul>
+    <li><strong>进入时是整数编号，出来时是向量。</strong><code>input_ids</code> 的形状是 <code>(1, 27)</code>，每个元素是一个词表编号（第 2 课的成果）；第一站 <a href="../reference/glossary.html#embedding">embedding（词嵌入）</a>把每个编号查表换成一个 768 维向量。</li>
+    <li><strong>中间 8 层宽度始终是 768。</strong>每个位置一个 768 维<a href="../reference/glossary.html#hidden-state">隐藏状态（hidden state）</a>，形状 <code>(1, 27, 768)</code> 从头到尾不变；Block 不改变形状，只更新内容。</li>
+    <li><strong>只有最后一站 <code>lm_head</code> 改变了最后一维。</strong>它把 768 维映射到 6400 维，为每个位置给出对词表里 6400 个 token 的分数，也就是第 1 课见过的 <a href="../reference/glossary.html#logits">logits</a>。</li>
+  </ul>
+
+  <p>脚本第 1 段和第 4 段还分别报告了：实测参数 <code>63,912,192</code>（约 63.91M），以及手算账本和实测完全一致。我们先把骨架看清楚，再对账。</p>
+
+  <h2 id="config"><span class="h-num">02</span>读配置：几个字段定下整个骨架</h2>
+  <p>模型的样子由配置决定，不需要猜。打开 <a href="../minimind-3/config.json">minimind-3/config.json</a>，或者直接看 lab 第 1 段的输出：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 1 段</span>class: Qwen3ForCausalLM  |  layers type: ModuleList (8)
+hidden_size=768  num_hidden_layers=8  num_attention_heads=8  num_key_value_heads=4
+head_dim=96  intermediate_size=2432  vocab_size=6400  max_position_embeddings=32768  tie_word_embeddings=True
+measured parameters: 63,912,192  (63.91M)</div>
+
+  <p>这些字段各自管什么：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>配置字段</th><th>值</th><th>在模型里负责什么</th></tr></thead>
+      <tbody>
+        <tr><td><code>vocab_size</code></td><td class="num">6400</td><td>词表大小；决定 embedding 行数与 <code>logits</code> 最后一维</td></tr>
+        <tr><td><code>hidden_size</code></td><td class="num">768</td><td>每个 token 的向量宽度；Block 输入输出的最后一维</td></tr>
+        <tr><td><code>num_hidden_layers</code></td><td class="num">8</td><td>串联多少个 Block（<code>model.layers</code> 的长度）</td></tr>
+        <tr><td><code>num_attention_heads</code></td><td class="num">8</td><td>Query 头数；8 × 96 = 768，正好拼回隐藏宽度</td></tr>
+        <tr><td><code>num_key_value_heads</code></td><td class="num">4</td><td>Key/Value 头数；每个 KV 头被 2 个 Q 头共享（GQA，第 4 课展开）</td></tr>
+        <tr><td><code>head_dim</code></td><td class="num">96</td><td>每个注意力头的向量宽度；<code>768 / 8 = 96</code></td></tr>
+        <tr><td><code>intermediate_size</code></td><td class="num">2432</td><td>前馈网络（MLP）中间层的宽度；默认由 <code>ceil(hidden_size × π / 64) × 64</code> 算出</td></tr>
+        <tr><td><code>max_position_embeddings</code></td><td class="num">32768</td><td>位置编码容量上限，不是训练长度</td></tr>
+        <tr><td><code>tie_word_embeddings</code></td><td class="num">true</td><td>是否让 <code>lm_head</code> 与 <code>embed_tokens</code> 共用权重（第 5 节）</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note warn">
+    <span class="label">别混：为什么配置里的类名是 Qwen3？</span>
+    <p><code>minimind-3/</code> 是从 ModelScope 下载的 Transformers 格式权重，<code>config.json</code> 写的是兼容类名 <code>Qwen3ForCausalLM</code>，所以 lab 里加载出来的类叫这个名字。仓库原生的实现是 <a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a> 里的 <code>MiniMindForCausalLM</code>，两者<strong>参数名称、形状和数量一一对应</strong>：都有 <code>model.embed_tokens</code>、<code>model.layers.0…7</code>、<code>model.norm</code>、<code>lm_head</code>。<code>MiniMindConfig()</code> 的默认值同样是 768 / 8 层 / 6400，实测也是 <code>63,912,192</code> 个参数。读源码以仓库原生实现为准，跑权重以 Transformers 格式为准。</p>
+  </div>
+
+  <h2 id="skeleton"><span class="h-num">03</span>骨架：embedding → 8×Block → norm → lm_head</h2>
+  <p>把 lab 的形状流画成一张图，就是 MiniMind 的全部主干：</p>
+
+  <div class="flow" role="img" aria-label="MiniMind 前向形状流：input_ids 形状 1×27，经 embed_tokens 变成 1×27×768，经过 8 个 Block 保持 1×27×768，经最终 norm 仍为 1×27×768，经 lm_head 变成 1×27×6400 的 logits。">
+    <div class="flow-step">
+      <span class="fs-k">1 · 输入</span>
+      <strong>token 编号</strong>
+      <span class="fs-d">input_ids · (1, 27)</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">2 · 查表</span>
+      <strong>embed_tokens</strong>
+      <span class="fs-d">(1, 27, 768)</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step hot">
+      <span class="fs-k">3 · 堆叠 ×8</span>
+      <strong>8 × MiniMindBlock</strong>
+      <span class="fs-d">(1, 27, 768) 内容更新</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">4 · 收尾</span>
+      <strong>final norm</strong>
+      <span class="fs-d">RMSNorm · (1, 27, 768)</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step hot">
+      <span class="fs-k">5 · 打分</span>
+      <strong>lm_head</strong>
+      <span class="fs-d">Linear · (1, 27, 6400)</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step end">
+      <span class="fs-k">6 · 输出</span>
+      <strong>logits</strong>
+      <span class="fs-d">每个位置 6400 个分数</span>
+    </div>
+  </div>
+
+  <p>看源码，这个流程几乎逐行对应。下面是 <code>MiniMindModel.forward</code> 的主干（省略了 KV Cache 与 MoE 分支，那些后续课再看）：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>minimind/model/model_minimind.py · MiniMindModel.forward（节选）</span><span>约 219–236 行</span></div>
+<pre><code>hidden_states = self.dropout(self.embed_tokens(input_ids))   # (B, T) -&gt; (B, T, 768)
+
+for layer, past_key_value in zip(self.layers, past_key_values):
+    hidden_states, present = layer(hidden_states, position_embeddings, ...)
+
+hidden_states = self.norm(hidden_states)                      # (B, T, 768)
+return hidden_states, presents, aux_loss</code></pre>
+  </div>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>minimind/model/model_minimind.py · MiniMindForCausalLM.forward（节选）</span><span>约 251–253 行</span></div>
+<pre><code>hidden_states, past_key_values, aux_loss = self.model(input_ids, ...)
+logits = self.lm_head(hidden_states[:, slice_indices, :])     # (B, T, 768) -&gt; (B, T, 6400)</code></pre>
+  </div>
+
+  <h3>3.1 一个 Block 里发生了什么：先认名字，不急着算</h3>
+  <p><a href="../reference/glossary.html#pre-norm">Block</a> 的 <code>forward</code> 只有四行核心代码：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>minimind/model/model_minimind.py · MiniMindBlock.forward</span><span>约 191–199 行</span></div>
+<pre><code>residual = hidden_states
+hidden_states, present_key_value = self.self_attn(
+    self.input_layernorm(hidden_states), position_embeddings, ...)
+hidden_states += residual
+hidden_states = hidden_states + self.mlp(self.post_attention_layernorm(hidden_states))
+return hidden_states, present_key_value</code></pre>
+  </div>
+  <p>先只记住结构，不用懂内部公式：</p>
+  <ul>
+    <li><strong>两个子层</strong>：<code>self_attn</code>（自注意力，让 token 之间交换信息）与 <code>mlp</code>（前馈网络，逐位置加工）。<strong>第 4 课讲 <code>self_attn</code>，第 5 课讲 <code>mlp</code>、RMSNorm 和残差。</strong></li>
+    <li><strong>两次 Pre-Norm 残差</strong>：先对输入做 <a href="../reference/glossary.html#rmsnorm">RMSNorm</a>，再送进子层，最后把子层输出加回原来的 <a href="../reference/glossary.html#residual">残差（residual）</a>。所以两条分支输出的形状都必须是 <code>(B, T, 768)</code>，否则加不回去。</li>
+    <li><strong>8 层结构相同、参数不共享</strong>：<code>model.layers</code> 是 8 个独立 Block，每个都有自己的 11 个参数张量；下一节的账本会用到这一点。</li>
+  </ul>
+
+  <h3>3.2 形状记法：B、T、H、V</h3>
+  <p>后面几课会一直用这四个字母。以 lab 里的一次真实前向为例（1 条对话、27 个 token）：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>符号</th><th>含义</th><th>本次取值</th><th>形状</th></tr></thead>
+      <tbody>
+        <tr><td><code>B</code></td><td>batch：一次并行处理几条序列</td><td class="num">1</td><td rowspan="3">合起来是 <code>(B, T, H)</code></td></tr>
+        <tr><td><code>T</code></td><td>token 位置数（序列长度）</td><td class="num">27</td></tr>
+        <tr><td><code>H</code></td><td>hidden_size：每个位置的向量宽度</td><td class="num">768</td></tr>
+        <tr><td><code>V</code></td><td>vocab_size：词表候选数</td><td class="num">6400</td><td><code>logits</code> 最后一维</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>换一句更短的问题，比如 <code>--prompt "你好"</code>，<code>T</code> 会变成 18，但 <code>H=768</code>、<code>V=6400</code> 以及所有参数形状都不变。<strong>token 数是输入决定的，宽度和参数量是配置决定的。</strong></p>
+
+  <h2 id="ledger"><span class="h-num">04</span>参数账本：63.91M 从哪里来</h2>
+  <p>所谓参数（<a href="../reference/glossary.html#parameter">parameter</a>），主要就是线性层的权重矩阵和归一化的缩放向量。<code>nn.Linear(in, out, bias=False)</code> 的权重形状是 <code>[out, in]</code>，元素个数是 <code>out × in</code>（P01 里见过）。MiniMind 的线性层全部 <code>bias=False</code>，没有偏置项。</p>
+
+  <p>lab 第 3 段把第 0 层的 11 个参数张量原样列出来；第 4 段把它们按公式加总：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 3 段（第 0 层 Block 的参数）</span>self_attn.q_proj.weight                (768, 768)          589,824
+self_attn.k_proj.weight                (384, 768)          294,912
+self_attn.v_proj.weight                (384, 768)          294,912
+self_attn.o_proj.weight                (768, 768)          589,824
+self_attn.q_norm.weight                (96,)                    96
+self_attn.k_norm.weight                (96,)                    96
+mlp.gate_proj.weight                   (2432, 768)       1,867,776
+mlp.up_proj.weight                     (2432, 768)       1,867,776
+mlp.down_proj.weight                   (768, 2432)       1,867,776
+input_layernorm.weight                 (768,)                  768
+post_attention_layernorm.weight        (768,)                  768
+one block total                                          7,374,528
+x 8 identical-in-structure blocks -&gt; 58,996,224</div>
+
+  <p>把整本账写全，这就是 63.91M 的来源：</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>组件</th><th>计算式</th><th>参数量</th></tr></thead>
+      <tbody>
+        <tr><td><code>embed_tokens</code>（与 <code>lm_head</code> 绑定）</td><td class="num">6400 × 768</td><td class="num">4,915,200</td></tr>
+        <tr><td><code>self_attn.q_proj</code></td><td class="num">768 × (8 × 96)</td><td class="num">589,824</td></tr>
+        <tr><td><code>self_attn.k_proj</code></td><td class="num">768 × (4 × 96)</td><td class="num">294,912</td></tr>
+        <tr><td><code>self_attn.v_proj</code></td><td class="num">768 × (4 × 96)</td><td class="num">294,912</td></tr>
+        <tr><td><code>self_attn.o_proj</code></td><td class="num">768 × 768</td><td class="num">589,824</td></tr>
+        <tr><td><code>self_attn.q_norm</code> + <code>k_norm</code></td><td class="num">2 × 96</td><td class="num">192</td></tr>
+        <tr><td><code>mlp.gate_proj</code></td><td class="num">768 × 2432</td><td class="num">1,867,776</td></tr>
+        <tr><td><code>mlp.up_proj</code></td><td class="num">768 × 2432</td><td class="num">1,867,776</td></tr>
+        <tr><td><code>mlp.down_proj</code></td><td class="num">2432 × 768</td><td class="num">1,867,776</td></tr>
+        <tr><td><code>input_layernorm</code> + <code>post_attention_layernorm</code></td><td class="num">2 × 768</td><td class="num">1,536</td></tr>
+        <tr><td><strong>单个 Block 合计</strong></td><td class="num">—</td><td class="num"><strong>7,374,528</strong></td></tr>
+        <tr><td><strong>8 个 Block</strong></td><td class="num">8 × 7,374,528</td><td class="num"><strong>58,996,224</strong></td></tr>
+        <tr><td>最终 <code>model.norm</code></td><td class="num">768</td><td class="num">768</td></tr>
+        <tr><td><code>lm_head</code></td><td class="num">与 <code>embed_tokens</code> 同一份</td><td class="num">0（不重复计）</td></tr>
+        <tr><td><strong>总计</strong></td><td class="num">4,915,200 + 58,996,224 + 768</td><td class="num"><strong>63,912,192</strong></td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <p>读这本账时抓住三个比例，比记数字有用：</p>
+  <ul>
+    <li><strong>8 个 Block 占总参数的 92.3%</strong>（58,996,224 / 63,912,192）；embedding 只占 7.7%；最终 norm 只有 768 个数，几乎可以忽略。</li>
+    <li><strong>每个 Block 里，MLP 占约 76%，注意力占约 24%</strong>（5,603,328 与 1,769,664）。所以模型变大时，主要是这两块在膨胀。</li>
+    <li><strong>K/V 投影比 Q 投影瘦</strong>：<code>q_proj</code> 输出 8 个头共 768 维，而 <code>k_proj</code>、<code>v_proj</code> 各只有 4 个 KV 头共 384 维。这正是第 4 课 GQA 的参数 footprint；<code>o_proj</code> 再把 8 个头的 768 维输出拼回 768。</li>
+  </ul>
+
+  <div class="note insight">
+    <span class="label">参数账本 = 配置的算术题</span>
+    <p>不需要打开模型文件，只要知道 <code>hidden_size</code>、<code>num_hidden_layers</code>、<code>intermediate_size</code>、<code>num_attention_heads</code>、<code>num_key_value_heads</code>、<code>vocab_size</code>，就能按上表算出总参数量。lab 第 6 段用原生 <code>MiniMindForCausalLM(MiniMindConfig(hidden_size=256, num_hidden_layers=2))</code> 造了一个小模型：<code>head_dim=32</code>、<code>intermediate_size=832</code>，手算与实测都是 <strong>3,310,976</strong>。同一个公式，换个配置照样成立。</p>
+  </div>
+
+  <h2 id="tying"><span class="h-num">05</span>权重绑定：一份权重，两个名字</h2>
+  <p>账本里最容易被忽略的是最后一行：<code>lm_head</code> 明明是一个 <code>Linear(768, 6400)</code>，权重有 <code>6400 × 768 = 4,915,200</code> 个数，为什么没有加进总数？因为 <a href="../reference/glossary.html#weight-tying">权重绑定（weight tying）</a>：它在模型里和 <code>embed_tokens</code> 是<strong>同一个张量对象</strong>。</p>
+
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>minimind/model/model_minimind.py · MiniMindForCausalLM.__init__（节选）</span><span>241–247 行</span></div>
+<pre><code>class MiniMindForCausalLM(PreTrainedModel, GenerationMixin):
+    config_class = MiniMindConfig
+    _tied_weights_keys = {"lm_head.weight": "model.embed_tokens.weight"}
+    def __init__(self, config: MiniMindConfig = None):
+        ...
+        self.model = MiniMindModel(self.config)
+        self.lm_head = nn.Linear(self.config.hidden_size, self.config.vocab_size, bias=False)
+        if self.config.tie_word_embeddings: self.model.embed_tokens.weight = self.lm_head.weight</code></pre>
+  </div>
+
+  <p>为什么这两块能共用？它们形状都是 <code>[6400, 768]</code>，只是用法相反：</p>
+  <ul>
+    <li><code>embed_tokens</code>：给一个 token 编号，<strong>取出</strong>对应的 768 维向量（token → 向量）。</li>
+    <li><code>lm_head</code>：给一个 768 维隐藏向量，和这 6400 行<strong>逐行做点积</strong>，得到对每个 token 的分数（向量 → 6400 个分数）。</li>
+  </ul>
+  <p>一个是查表取出，一个是全表打分；共享同一组 token 向量意味着「一个 token 的输入表示」和「它作为输出候选的表示」被绑在一起学习，同时省下 4,915,200 个参数。</p>
+
+  <p>lab 第 5 段验证了这一点：</p>
+  <div class="output"><span class="out-label">实测输出 · 第 5 段</span>lm_head.weight is embed_tokens.weight: True  |  same storage: True
+sum(model.parameters()) = 63,912,192  (shared tensor counted once)
+sum(state_dict().values()) = 68,827,392  (91 keys, both names point to the same numbers)
+if untied, the model would have 68,827,392 parameters
+model.safetensors: 127,834,168 bytes / 63,912,192 params = 2.00 bytes/param -&gt; two-byte weights (fp16/bf16) + header
+memory estimate for this model: fp32 = 243.8 MiB, fp16/bf16 = 121.9 MiB (weights only)</div>
+
+  <p>这里有三个实际结论：</p>
+  <ol>
+    <li><strong>如果拆开，就是 68.83M 而不是 63.91M。</strong>4,915,200 个参数看起来只有 7.7%，但正是「绑不绑」的分界线；MiniMind-3 的 64M 招牌数字建立在绑定之上。</li>
+    <li><strong>别用 <code>state_dict()</code> 的键值直接数参数。</strong><code>state_dict()</code> 有 91 个键：<code>embed_tokens.weight</code> 和 <code>lm_head.weight</code> 两个名字都出现，指向同一块存储，相加会重复算一次变成 68,827,392。<code>model.parameters()</code> 会按对象去重，才是真实的 63,912,192。</li>
+    <li><strong>磁盘文件大小可以当独立校验。</strong><code>model.safetensors</code> 约 127.8 MB，除以 63,912,192 恰好是 2.00 字节/参数（配置文件声明 <code>float16</code>，另加很小的文件头），如果真是 68.8M 参数、2 字节权重，文件应该接近 138 MB。文件大小对上了 63.91M，而不是 68.83M。</li>
+  </ol>
+
+  <div class="note warn">
+    <span class="label">别混：63.91M 是权重参数，不是运行时显存</span>
+    <p>上面的 243.8 MiB / 121.9 MiB 只是「权重本身」的大小。真正跑推理或训练时，还会加上激活值、KV cache（第 7 课）、梯度和优化器状态（第 8 课）。而且权重是 fp16 存储、CPU 上常被转成 fp32 参与计算，模型实际占用和磁盘大小并不总是相等。</p>
+  </div>
+
+  <h2 id="practice"><span class="h-num">06</span>动手、检索小测与下一步</h2>
+
+  <div class="try">
+    <span class="tag">动手实验 · 改一个配置，先算再验</span>
+    <h3>把宽度从 768 减到 512、层数保持 8</h3>
+    <p>先用上面的公式<strong>自己估</strong>一下：<code>hidden_size=512</code>、<code>num_hidden_layers=8</code> 时总参数会是多少？（提示：<code>head_dim = 512 / 8 = 64</code>，<code>intermediate_size = ceil(512π / 64) × 64 = 1664</code>，词汇表仍是 6400。）然后运行下面命令核对：</p>
+    <div class="code">
+      <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>PowerShell · 工作区根目录</span><span>用原生 MiniMind 代码数参数</span></div>
+<pre><code><span class="cmd-prompt">.venv\Scripts\python.exe</span> -c "import sys; sys.path.insert(0,'minimind'); from model.model_minimind import MiniMindConfig, MiniMindForCausalLM; c=MiniMindConfig(hidden_size=512, num_hidden_layers=8); m=MiniMindForCausalLM(c); print('intermediate=', c.intermediate_size, 'head_dim=', c.head_dim, 'total=', sum(p.numel() for p in m.parameters()))"</code></pre>
+    </div>
+    <p>再试一件事：用 <code>--prompt "你好"</code> 跑一次 lab，记录 <code>prompt tokens</code> 和形状流里的 <code>T</code>，确认所有参数账本数字保持不变。</p>
+    <details>
+      <summary>核对答案再展开</summary>
+      <p>512 宽 / 8 层的总参数是 <strong>30,025,216</strong>（约 30.03M）：embed 6400×512 = 3,276,800；每层 q=262,144、k=131,072、v=131,072、o=262,144、qk_norm=128、mlp=3×512×1664=2,555,904、block norms=1,024，单层 3,343,488，8 层 26,747,904，最后加最终 norm 512。它比 63.91M 的 768 宽模型少一半左右，但不是严格一半：embedding 只按 1 次方缩小，而 Block 里的投影按宽度的平方缩小，所以占比结构变了。<code>--prompt "你好"</code> 时 <code>T=18</code>，输出形状是 <code>(1, 18, 6400)</code>，参数量仍是 63,912,192。</p>
+    </details>
+  </div>
+
+  <p>不翻上面的内容，独立作答。选完立即有反馈；四题都答完显示最终结果。</p>
+
+  <div class="quiz" data-quiz-id="lesson03-check" data-perfect="全对：你已经能凭配置口算参数量，并解释权重绑定。" data-retry="回到第 3、4、5 节，对照形状流、账本表和 state_dict 的输出再核对一遍，然后点「重做」。">
+    <div class="quiz-head">
+      <span class="quiz-kicker">Retrieval · 4 questions</span>
+      <h2>第 3 课 · 检查理解</h2>
+      <p>四题都答完才会显示最终结果；错哪题，就回到对应小节再看一眼。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="c">
+      <p class="q-text"><span class="q-num">01</span>输入 <code>input_ids</code> 形状是 <code>(1, 27)</code>，经过 <code>lm_head</code> 后 <code>logits</code> 的形状是什么？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">形状为一维 768 向量</button>
+        <button class="quiz-option" data-choice="b">形状为二维 27 乘 768</button>
+        <button class="quiz-option" data-choice="c">形状为三维 1 乘 27 乘 6400</button>
+        <button class="quiz-option" data-choice="d">形状为三维 1 乘 27 乘 2432</button>
+      </div>
+      <p class="quiz-explain" hidden>embedding 先把 <code>(1, 27)</code> 变成 <code>(1, 27, 768)</code>，8 层 Block 和最终 norm 保持这个形状；<code>lm_head</code> 把最后一维 768 映射到 <code>vocab_size=6400</code>，得到 <code>(1, 27, 6400)</code>。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="a">
+      <p class="q-text"><span class="q-num">02</span>MiniMind-3 的 63,912,192 个参数里，占比最大的部分是？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">八层 Block 内部的参数</button>
+        <button class="quiz-option" data-choice="b">词嵌入和输出层的权重</button>
+        <button class="quiz-option" data-choice="c">位置编码的旋转余弦表</button>
+        <button class="quiz-option" data-choice="d">最终归一化的缩放向量</button>
+      </div>
+      <p class="quiz-explain" hidden>8 个 Block 共 58,996,224 个参数，约占 92.3%；embedding（与 lm_head 绑定）4,915,200，约占 7.7%；最终 norm 只有 768 个；<code>freqs_cos</code>/<code>freqs_sin</code> 是非持久化 buffer，不是参数。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="d">
+      <p class="q-text"><span class="q-num">03</span>为什么 <code>lm_head</code> 的 4,915,200 个权重没有让总数再加一遍？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">训练时被冻结，从不更新</button>
+        <button class="quiz-option" data-choice="b">只在 CPU 推理时才会用到</button>
+        <button class="quiz-option" data-choice="c">只在微调阶段才会出现</button>
+        <button class="quiz-option" data-choice="d">与词嵌入层共用同一份权重</button>
+      </div>
+      <p class="quiz-explain" hidden><code>tie_word_embeddings=True</code> 时，<code>self.model.embed_tokens.weight = self.lm_head.weight</code>，两者是同一个 Parameter。<code>state_dict()</code> 会以两个名字列出同一块存储，加起来才变成 68,827,392；真实参数量用 <code>parameters()</code> 去重后是 63,912,192。</p>
+    </div>
+
+    <div class="quiz-question" data-correct="b">
+      <p class="q-text"><span class="q-num">04</span>如果把 <code>hidden_size</code> 从 768 降到 512（其余配置不变），参数量主要怎样变化？</p>
+      <div class="quiz-options">
+        <button class="quiz-option" data-choice="a">词表大小也必须同步缩小</button>
+        <button class="quiz-option" data-choice="b">每层投影按宽度的平方缩小</button>
+        <button class="quiz-option" data-choice="c">所有参数都精确减少一半</button>
+        <button class="quiz-option" data-choice="d">层数会自动增加来补回参数</button>
+      </div>
+      <p class="quiz-explain" hidden>线性层权重元素数是 <code>out × in</code>，当输入输出都跟隐藏宽度走时按 <code>hidden_size²</code> 缩小；embedding 是 <code>vocab × hidden</code>，只按 1 次方缩小。所以总参数降到 30,025,216（约 47%），不是精确一半，词表仍是 6400。</p>
+    </div>
+
+    <div class="quiz-footer">
+      <span class="quiz-result" aria-live="polite"></span>
+      <span class="quiz-score">答对 0 / 4</span>
+      <button class="quiz-reset" type="button">重做</button>
+    </div>
+  </div>
+
+  <section class="recall" aria-label="离堂回忆">
+    <span class="label">离堂回忆 · 先别翻上面</span>
+    <h2>用 30 秒讲清 27 个 token 的骨架之旅与 63.91M 账本</h2>
+    <p>向自己（或者直接在对话里告诉我）解释：一条 27 token 的对话进入 MiniMind-3 后，形状经过了哪几站、每一站的维度是什么？63.91M 参数账本怎么拆？请至少用上这些词中的五个：<strong>token 编号、embedding、隐藏状态、Block、RMSNorm、lm_head、logits、权重绑定、state_dict</strong>。</p>
+    <p>再回答两个小问题：<strong>为什么 <code>lm_head.weight</code> 和 <code>embed_tokens.weight</code> 可以是同一个张量？如果拆开会变成多少参数？</strong> 以及 <strong>把序列从 27 个 token 拉长到 100 个 token，哪些东西会变大，参数量会变吗？</strong></p>
+    <details>
+      <summary>展开参考答案（先自己答一遍）</summary>
+      <p><strong>主问题：</strong><code>input_ids</code> 是 <code>(1, 27)</code> 的 <strong>token 编号</strong>；<code>embed_tokens</code> 查表后变成 <code>(1, 27, 768)</code> 的<strong>隐藏状态</strong>。随后进入 8 个串联的 <strong>Block</strong>，每个 Block 做两次「<strong>RMSNorm</strong> → 子层（自注意力 / MLP）→ 残差相加」，形状始终保持 <code>(1, 27, 768)</code>。最后经过一个最终 RMSNorm，再由 <strong>lm_head</strong> 把每个位置的 768 维映射成 6400 维，得到 <code>(1, 27, 6400)</code> 的 <strong>logits</strong>。账本：embed 4,915,200；8 个 Block 各 7,374,528（attention 约 24%，MLP 约 76%），共 58,996,224；最终 norm 768；lm_head 因<strong>权重绑定</strong>不重复计，总计 63,912,192。</p>
+      <p><strong>为什么能共用、拆开会怎样：</strong>两块都是 <code>[6400, 768]</code> 的矩阵，一个按 token 编号取出输入向量，一个用隐藏向量对 6400 行做点积打分；<code>tie_word_embeddings=True</code> 时 <code>embed_tokens.weight</code> 直接赋值为 <code>lm_head.weight</code>，所以是同一个 Parameter。拆开后要再加 4,915,200，总数变成 68,827,392（约 68.83M）；<code>state_dict()</code> 的两个键也会变成两块独立存储。</p>
+      <p><strong>序列拉长到 100：</strong>激活值、注意力分数矩阵（第 4 课）和 KV cache（第 7 课）会随 token 数 <code>T</code> 变大，运行更慢、更占显存；但 <strong>参数量由配置决定，完全不变</strong>，仍是 63,912,192，每个参数的形状也不变。</p>
+    </details>
+  </section>
+
+  <div class="note source">
+    <span class="label">首选主源阅读 · 读完再回来</span>
+    <p><strong>仓库源码（第一优先）</strong>：打开 <a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a>，按顺序读四段：<code>MiniMindConfig</code>（约 10–45 行，对照第 2 节配置表）、<code>MiniMindBlock.forward</code>（约 183–199 行，对照 3.1 节）、<code>MiniMindModel.forward</code>（约 201–237 行，对照 3 节形状流）和 <code>MiniMindForCausalLM.__init__</code>/<code>forward</code>（约 239–258 行，对照第 5 节权重绑定）。再打开 <a href="../minimind-3/config.json">minimind-3/config.json</a> 核对每个字段的值。</p>
+    <p><strong>可选主源</strong>：Andrej Karpathy 的 <a href="https://www.youtube.com/watch?v=kCc8FmEb1nY">Let's build GPT: from scratch, in code, spelled out</a> 用代码从零搭同样形状的 decoder-only 骨架；PyTorch 官方 <a href="https://pytorch.org/tutorials/beginner/basics/intro.html">Learn the Basics</a> 可以补 <code>nn.Module</code> 与 <code>parameters()</code> 的用法。想快速回看本课数字，查 <a href="../reference/model-anatomy.html">模型骨架与参数账本速查</a>；结构化目录见 <a href="../reference/course-map.html">课程地图</a>，术语查 <a href="../reference/glossary.html">术语表</a>。</p>
+  </div>
+
+  <div class="note action">
+    <span class="label">下一课与补课</span>
+    <p><strong>下一课 L04：自注意力、GQA 与 RoPE</strong>（待开课）。今天认出了 <code>self_attn</code> 里 <code>q_proj</code>/<code>k_proj</code>/<code>v_proj</code>/<code>o_proj</code> 的形状和参数；下一课会打开它们，手写单头注意力，解释为什么 K/V 是 384 维（8Q/4KV 的 GQA），以及 RoPE 怎样把位置信息转进 Q/K。</p>
+    <p>如果本课有哪块发懵：<strong><a href="./p01-pytorch-minimum.html">插入 P01</a></strong>（已上线：PyTorch 最小实践）补 <code>nn.Linear</code> 权重形状与 <code>state_dict</code>；<strong><a href="./p02-vectors-and-matrices.html">插入 P02</a></strong>（已上线：向量、矩阵与线性变换）补点积、矩阵乘法、转置与低秩直觉；或者直接问我：「为什么 <code>lm_head</code> 和 <code>embed_tokens</code> 能共用权重？」「<code>intermediate_size</code> 为什么要乘 π？」「<code>state_dict()</code> 里的 buffer 算不算参数？」</p>
+  </div>
+
+  <nav class="lesson-nav" aria-label="课程导航">
+    <a class="nav-card" href="./0002-tokenizer-and-chat-template.html">
+      <span class="nk">← 上一课</span>
+      <strong>L02 · Tokenizer 与对话模板</strong>
+    </a>
+    <a class="nav-card next" href="../reference/course-map.html">
+      <span class="nk">看路线 →</span>
+      <strong>L04 自注意力、GQA 与 RoPE（待开课）</strong>
+    </a>
+  </nav>
+
+  <div class="ask-teacher">
+    <span class="label">我是你的老师，随时打断</span>
+    <p>任何一句没看懂，直接问我，不用先组织得很完整。比如：「Block 为什么要做两次残差相加？」「为什么 <code>q_proj</code> 是 768×768，而 <code>k_proj</code> 只有 384×768？」「权重绑定会不会限制模型表达能力？」「参数 63.91M 里为什么没有算 KV cache？」</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 第 3 课（L03）</span>
+    <span><a href="../reference/course-map.html">课程地图</a> · <a href="../reference/glossary.html">术语表</a> · <a href="../reference/model-anatomy.html">参数账本速查</a> · <a href="../COURSE.md">COURSE.md</a></span>
+  </footer>
+</div>
+<script src="../assets/quiz.js"></script>
+<script src="../assets/code-copy.js"></script>
+</body>
+</html>

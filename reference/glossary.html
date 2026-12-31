@@ -15,6 +15,7 @@
       <a href="./glossary.html">术语表</a>
       <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
       <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
     </nav>
   </header>
 
@@ -31,6 +32,74 @@
   </div>
 
   <div class="glossary-grid" id="glossary-grid">
+    <h2 class="term-group-title" data-group-title="math">数学基础</h2>
+
+    <article class="term-card" data-group="math">
+      <h3 id="vector">vector <span class="zh">向量</span></h3>
+      <p>一列有顺序的数，可看成一个带方向和大小的箭头。MiniMind 里一个 token 的 hidden state 是 768 维向量；叠成 <code>[B, T, 768]</code> 后，最后一个维度上的每个位置都是一个向量。</p>
+      <span class="where">出现：P02 · L03 · L04</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="dot-product">dot product <span class="zh">点积 / 内积</span></h3>
+      <p>两个等长向量逐项相乘再相加，得到<strong>一个标量</strong>：<code>a·b = Σ a_i b_i</code>，代码写 <code>a @ b</code> 或 <code>torch.dot</code>。结果为正表示同向、为零表示正交、为负表示反向；长度越大点积越大。注意力的 <code>q·k</code> 与 <code>lm_head</code> 的「行点积」都是它。</p>
+      <span class="where">出现：P02 · L03 · L04</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="norm">norm <span class="zh">范数</span></h3>
+      <p>衡量向量长度。最常用 L2 范数 <code>||a|| = sqrt(Σ a_i²)</code>，代码写 <code>a.norm()</code>；除以范数得到长度为 1 的单位向量，只保留方向。MiniMind 的 RMSNorm 用的是均方根，是相关的缩放方式（L05）。</p>
+      <span class="where">出现：P02 · L04 · L05</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="cosine-similarity">cosine similarity <span class="zh">余弦相似度</span></h3>
+      <p><code>cos(a,b) = (a·b) / (||a||·||b||)</code>，取值 <code>[-1, 1]</code>，只比较方向、不受向量长度影响。把向量放大 2 倍，余弦不变、点积和范数都变。</p>
+      <span class="where">出现：P02</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="linear-transformation">linear transformation <span class="zh">线性变换</span></h3>
+      <p>把向量 <code>x</code> 通过矩阵乘法变成 <code>M x</code> 的映射；矩阵的每一列说明对应的基方向被送到哪里。秩描述变换保留了多少独立方向：秩 1 会把平面压到一条直线。</p>
+      <span class="where">出现：P02</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="matrix-multiplication">matrix multiplication <span class="zh">矩阵乘法</span></h3>
+      <p>左边每一行与右边每一列做点积得到结果元素。形状规则 <code>(m, k) @ (k, n) → (m, n)</code>，内维 <code>k</code> 必须相等并被求和消掉。不满足交换律；超过二维时前面的维度按批量各自相乘。</p>
+      <span class="where">出现：P02 · L04 · L10</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="transpose">transpose <span class="zh">转置</span></h3>
+      <p>把矩阵的行和列互换，<code>[m, n]</code> 变成 <code>[n, m]</code>，代码写 <code>.T</code> 或对高维张量写 <code>.transpose(-2, -1)</code>（只交换最后两维）。<code>nn.Linear</code> 权重是 <code>[out, in]</code>，所以前向要乘 <code>W.T</code>；注意力的 <code>Q @ K^T</code> 也靠它把 K 的 <code>96</code> 转到内维。</p>
+      <span class="where">出现：P01 · P02 · L04</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="outer-product">outer product <span class="zh">外积</span></h3>
+      <p>列向量 <code>u [m, 1]</code> 与行向量 <code>v^T [1, n]</code> 相乘得到 <code>[m, n]</code> 矩阵，每一行都是 <code>v</code> 的倍数。外积的秩为 1，存它只需 <code>m+n</code> 个数；矩阵乘法可拆成内维那么多个秩-1 外积之和。</p>
+      <span class="where">出现：P02</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="rank">rank <span class="zh">秩</span></h3>
+      <p>矩阵中相互独立的行（或列）的个数，也就是它作为线性变换能保留的独立方向数。秩不是形状：<code>(3,3)</code> 的矩阵秩可以是 1、2、3；且 <code>rank(A @ B) ≤ min(rank A, rank B)</code>。代码用 <code>torch.linalg.matrix_rank</code> 计算。</p>
+      <span class="where">出现：P02 · L10</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="low-rank">low-rank factorization <span class="zh">低秩分解</span></h3>
+      <p>把 <code>[out, in]</code> 的矩阵写成 <code>B [out, r] @ A [r, in]</code>，参数量从 <code>out×in</code> 降到 <code>r×(out+in)</code>，且乘积的秩最多为 <code>r</code>。LoRA 用这个结构学习低秩增量 <code>ΔW = scaling·B·A</code>；SVD 截断则用它近似已有矩阵（秩-r 最佳近似）。</p>
+      <span class="where">出现：P02 · L10</span>
+    </article>
+
+    <article class="term-card" data-group="math">
+      <h3 id="svd">SVD <span class="zh">奇异值分解</span></h3>
+      <p>把任意矩阵拆成 <code>W = U Σ V^T</code>，对角矩阵 <code>Σ</code> 上的奇异值从大到小排列。只保留前 <code>r</code> 个奇异值就得到秩不超过 <code>r</code> 的最佳近似；效果取决于这些方向的能量是否集中。</p>
+      <span class="where">出现：P02</span>
+    </article>
+
     <h2 class="term-group-title" data-group-title="io">输入、输出与生成</h2>
 
     <article class="term-card" data-group="io">
@@ -160,6 +229,18 @@
     </article>
 
     <h2 class="term-group-title" data-group-title="arch">模型结构</h2>
+
+    <article class="term-card" data-group="arch">
+      <h3 id="lm-head">lm_head <span class="zh">语言模型头</span></h3>
+      <p>模型最末尾的线性层：把每个位置的 768 维隐藏状态映射成 6400 维 logits（词表里每个 token 一个分数）。MiniMind 里是无 bias 的 <code>nn.Linear(768, 6400)</code>，权重形状 <code>[6400, 768]</code>，与 <code>embed_tokens</code> 共用同一份权重。</p>
+      <span class="where">出现：L03</span>
+    </article>
+
+    <article class="term-card" data-group="arch">
+      <h3 id="weight-tying">weight tying <span class="zh">权重绑定</span></h3>
+      <p>让两处不同用途的层共用同一个参数张量。是否绑定由配置开关 <code>tie_word_embeddings</code> 决定，不是数学上必须。MiniMind-3 默认开启：<code>embed_tokens.weight</code> 与 <code>lm_head.weight</code> 是同一个 <code>[6400, 768]</code> 对象，4,915,200 个参数只算一次；设为 <code>False</code> 就变成两块独立权重，总数从 63.91M 变成 68.83M。注意 <code>state_dict()</code> 会用两个名字列出同一块存储。</p>
+      <span class="where">出现：L03</span>
+    </article>
 
     <article class="term-card" data-group="arch">
       <h3 id="self-attention">self-attention <span class="zh">自注意力</span></h3>
@@ -348,7 +429,7 @@
 
   <footer class="page-footer">
     <span>MiniMind 学习工作区 · 术语表</span>
-    <span><a href="./course-map.html">课程地图</a> · <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a> · <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a></span>
+    <span><a href="./course-map.html">课程地图</a> · <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a> · <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a> · <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a></span>
   </footer>
 </div>
 

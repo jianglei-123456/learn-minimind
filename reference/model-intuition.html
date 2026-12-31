@@ -1,0 +1,169 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型骨架的直觉 · MiniMind 学习工作区</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page wide">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="./course-map.html">课程地图</a>
+      <a href="./glossary.html">术语表</a>
+      <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
+      <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
+    </nav>
+  </header>
+
+  <header class="hero cm-hero">
+    <p class="eyebrow">Reference · 直觉 · L03–L05</p>
+    <h1>模型骨架的直觉：每个部件为什么存在</h1>
+    <div class="hero-rule"></div>
+    <p class="lede">这一页完全不看公式，只回答一个问题：把 token 编号变成下一个 token 分数，中间那些查表、升维、变换、归一化到底各自在干什么。适合在读第 3 课的骨架数字之前或之后，用来建立整体画面。</p>
+    <div class="chips">
+      <span class="chip accent">零公式 · 先建立画面</span>
+      <span class="chip">配课：L03 骨架与账本</span>
+      <span class="chip gold">注意力 = 交流 · MLP = 消化</span>
+      <span class="chip">残差 / 归一化 = 稳定机制</span>
+    </div>
+  </header>
+
+  <div class="note insight">
+    <span class="label">一句话总纲</span>
+    <p>主干不是把 token 变来变去，而是让每个 token 在一个 <strong>768 宽的公共工作台</strong>上，经过 8 轮「<strong>交流（注意力）→ 加工（MLP）</strong>」不断补充上下文信息，最后拿这个改好的状态去和词表里的 <strong>6400 个候选</strong>比对打分。</p>
+  </div>
+
+  <div class="flow" role="img" aria-label="模型骨架的直觉流程：token 编号经 embedding 查无上下文画像；经 8 个 Block，每个 Block 先交流再加工；经 final norm 整理数值；再由 lm_head 给词表候选打分。">
+    <div class="flow-step">
+      <span class="fs-k">1 · 编号</span>
+      <strong>token 编号</strong>
+      <span class="fs-d">只是一个整数 ID</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">2 · 查表</span>
+      <strong>embedding</strong>
+      <span class="fs-d">无上下文的 768 维画像</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step hot">
+      <span class="fs-k">3 · 改写 ×8</span>
+      <strong>每个 Block：先交流，再加工</strong>
+      <span class="fs-d">注意力看上下文 · MLP 提取模式</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step">
+      <span class="fs-k">4 · 整理</span>
+      <strong>final norm</strong>
+      <span class="fs-d">把数值收拾到稳定范围</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step hot">
+      <span class="fs-k">5 · 打分</span>
+      <strong>lm_head</strong>
+      <span class="fs-d">和 6400 个候选逐一比对</span>
+    </div>
+    <span class="flow-arrow" aria-hidden="true">→</span>
+    <div class="flow-step end">
+      <span class="fs-k">6 · 输出</span>
+      <strong>下一个 token 的概率</strong>
+      <span class="fs-d">选一个，拼回去继续</span>
+    </div>
+  </div>
+
+  <h2><span class="h-num">01</span>先想清楚中间到底要解决什么问题</h2>
+  <p>同一个 token，在不同上下文里意思不同：</p>
+  <ul>
+    <li>“我吃了一个<strong>苹果</strong>” → 苹果是水果</li>
+    <li>“<strong>苹果</strong>发布了新手机” → 苹果是公司</li>
+  </ul>
+  <p>但 tokenizer 给“苹果”的是同一个 token 编号，embedding 查出来的也是同一个初始向量。<strong>如果模型拿到词向量后直接去预测下一个词，它分不清是水果还是公司。</strong>所以中间所有计算，本质都在做同一件事：把每个 token 一开始那个“没有上下文的词条画像”，经过多轮“看上下文、做加工”，改写成“在当前这句话里的、带着上下文信息的状态”。</p>
+
+  <h2><span class="h-num">02</span>embedding：把编号换成一张可被改写的“画像”</h2>
+  <p>token 编号只是整数，整数没法做“相似、合并、加强、削弱”这类操作。所以第一站把它变成 768 个浮点数组成的向量。</p>
+  <p>可以把它想成一张 768 栏的表格，每一栏记录一种训练出来的特征倾向。<strong>这张画像不是人写的，也没有哪一栏固定对应“词性”或“动物”</strong>——它是训练时自动形成的，后续层会不断修改它。768 维只是给模型留出足够多可调的特征空间。</p>
+
+  <h2><span class="h-num">03</span>8 个 Block：为什么需要很多层？</h2>
+  <p>理解一句话不是一步能完成的。比如：</p>
+  <blockquote><p>小猫坐在垫子上，它看起来很累。</p></blockquote>
+  <p>模型要猜下一个 token，得先把“它”和前面的“小猫”联系起来，再结合“猫累了会怎样”的知识。一层通常只能完成一部分工作。<strong>多层堆叠就像开会讨论多轮，每一轮都让状态更接近答案。</strong></p>
+
+  <h3>3.1 注意力（Attention）：让 token 之间“开会交流”</h3>
+  <p>注意力回答：<strong>当前位置的 token，应该从前面哪些 token 那里吸取多少信息？</strong></p>
+  <p>每个 token 提出“我在找什么信息”，同时每个前面的 token 亮出“我能提供什么”，匹配度高的就多吸收一点。比如“它”会主动从“小猫”那里吸收信息，把“它”的状态更新得更像“猫”。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>设计</th><th>解决什么问题 / 比喻</th></tr></thead>
+      <tbody>
+        <tr><td>因果遮罩</td><td>只许看前面、不许看后面。训练时不能偷看答案，生成时也只能一步一步往后写。</td></tr>
+        <tr><td>多头注意力</td><td>同时开多个视角：有的关注指代，有的关注语法，有的关注相邻搭配，最后合并。</td></tr>
+        <tr><td>GQA（共享 KV）</td><td>不是每个视角都单独存一份完整资料，部分视角共用资料，节省显存。</td></tr>
+        <tr><td>RoPE</td><td>给参会者标明座位顺序，否则分不清“猫追狗”和“狗追猫”。</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>现在只要记住：<strong>注意力负责“交流和信息搬运”。</strong>细节见 <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html#skeleton">第 3 课骨架</a>之后的第 4 课。</p>
+
+  <h3>3.2 MLP 前馈网络：每个 token 回工位“消化和查资料”</h3>
+  <p>交流完之后，每个 token 单独经过 MLP：</p>
+  <ol>
+    <li>先把 768 维临时扩到 2432 维，让模型能同时组合更多特征；</li>
+    <li>经过门控筛选，只留下有用的特征；</li>
+    <li>再压回 768 维。</li>
+  </ol>
+  <p>可以理解为：注意力收集到上下文信息后，MLP 拿这些信息去匹配训练时学到的模式——“如果当前状态像猫、又像在垫子上，那么‘很累 / 蜷着’这类后续更合理”。</p>
+  <p>模型参数里 MLP 占很大一部分，因为很多知识、搭配和模式主要存在这里。<strong>注意力管沟通，MLP 管思考和记忆提取。</strong>细节见第 5 课。</p>
+
+  <h3>3.3 残差和归一化：让反复修改不出事故</h3>
+  <ul>
+    <li><strong>残差连接</strong>：每一层不是把 768 维状态推倒重写，而是“保留原状态 + 加一点修正”。信息有直通通路，层多了也不容易把前面学到的内容弄丢。</li>
+    <li><strong>RMSNorm / 归一化</strong>：每一轮会议和加工后，把数值整理在稳定范围里，防止某些数字越滚越大、把别的信号淹没。它不改变“意思”，更像整理桌面、统一量纲，让下一层能好好工作。</li>
+  </ul>
+
+  <div class="note warn">
+    <span class="label">澄清：主干里并没有一路“升维”</span>
+    <p>主干里每个 token 的隐藏状态<strong>从头到尾都是 768 维</strong>（形状 <code>(B, T, 768)</code>）。2432 只是 MLP 内部临时加宽的“工作台”，最后还要回到 768；6400 是最后对词表所有候选的打分维度。真正发生的事是：<strong>同一个 768 宽的工作台被反复修改 8 次</strong>，而不是每层越变越长。</p>
+  </div>
+
+  <h2><span class="h-num">04</span>最后为什么是 768 → 6400？</h2>
+  <p>经过 8 层后，每个 token 位置上的 768 维向量，已经是“结合全文后的状态”。但模型要输出的是“下一个 token 是谁”。</p>
+  <p>词表里有 6400 个候选 token，所以 <code>lm_head</code> 就用这 6400 个 token 各自的向量去和当前状态比对，算出 6400 个分数：<strong>哪个候选跟当前状态最匹配，分数就高。</strong>再经过 softmax 变成概率，选一个 token 拼回输入，继续生成。</p>
+  <p><code>lm_head</code> 为什么能和 <code>embed_tokens</code> 共享权重？因为两者本质都在用同一本“6400 个 token 的向量词典”：输入时按编号取出一行，输出时拿当前状态和所有行逐一比较。<strong>同一本词典，一个查词，一个匹配。</strong>详见 <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html#tying">第 3 课第 5 节</a>。</p>
+
+  <h2><span class="h-num">05</span>这些操作的“意义”从哪来？</h2>
+  <p><strong>架构本身不包含“苹果是水果”这种知识。</strong>它只规定：</p>
+  <ul>
+    <li>哪里可以查 token 向量（embedding）</li>
+    <li>哪里可以 token 之间交流（attention）</li>
+    <li>哪里可以单独加工和匹配模式（MLP）</li>
+    <li>哪里可以稳定数值（norm / 残差）</li>
+    <li>哪里可以给词表打分（lm_head）</li>
+  </ul>
+  <p>真正的“意义”全部来自训练：模型先猜下一个 token，猜错了，就把所有组件里的参数往“让正确答案得分更高”的方向调整。见得多了，768 维空间里自然形成对语义、语法、指代有用的结构。</p>
+
+  <h2><span class="h-num">06</span>自检与延伸阅读</h2>
+  <div class="try">
+    <span class="tag">用一句话检验</span>
+    <h3>为什么不能 embedding 之后直接接 lm_head，非要中间 8 层？</h3>
+    <p>先自己答一遍，再展开核对。</p>
+    <details>
+      <summary>展开参考答案（先自己答一遍）</summary>
+      <p>因为 embedding 给出的是<strong>无上下文的初始画像</strong>，同一个词在“吃苹果”和“苹果发布会”里查到的向量完全一样。中间 8 个 Block 反复做两件事：<strong>注意力</strong>让每个 token 从上下文相关位置吸收信息（把“它”和“小猫”关联起来），<strong>MLP</strong> 再按学到的模式加工这个状态。经过多轮改写，每个位置的 768 维状态才带上当前句子的上下文，<code>lm_head</code> 才能据此判断下一个 token。</p>
+    </details>
+  </div>
+  <div class="note source">
+    <span class="label">配套阅读</span>
+    <p>回到 <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课 · 模型骨架与参数账本</a>；数字与公式速查看 <a href="./model-anatomy.html">模型骨架与参数账本速查</a>；术语查 <a href="./glossary.html">术语表</a>；课程位置看 <a href="./course-map.html">课程地图</a>。原始主源仍是 <a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a>。</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 参考直觉（对应 L03）</span>
+    <span><a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a> · <a href="./model-anatomy.html">参数账本速查</a> · <a href="./glossary.html">术语表</a></span>
+  </footer>
+</div>
+</body>
+</html>

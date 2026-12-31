@@ -1,0 +1,153 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>模型骨架与参数账本速查 · MiniMind 学习工作区</title>
+  <link rel="stylesheet" href="../assets/teach.css">
+</head>
+<body>
+<div class="page wide">
+  <header class="topbar">
+    <span class="brand">MiniMind · 学习工作区</span>
+    <nav>
+      <a href="./course-map.html">课程地图</a>
+      <a href="./glossary.html">术语表</a>
+      <a href="../lessons/0001-run-minimind-inference.html">第 1 课</a>
+      <a href="../lessons/0002-tokenizer-and-chat-template.html">第 2 课</a>
+      <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>
+    </nav>
+  </header>
+
+  <header class="hero cm-hero">
+    <p class="eyebrow">Reference · 速查卡 · L03</p>
+    <h1>模型骨架与参数账本</h1>
+    <div class="hero-rule"></div>
+    <p class="lede">MiniMind-3（Dense，63.91M）一页速查：形状流、配置卡、逐组件参数公式、权重绑定与显存估算。对应源码 <a href="../minimind/model/model_minimind.py">model_minimind.py</a> 与 <a href="../minimind-3/config.json">minimind-3/config.json</a>，配课 <a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a>。公式背后“每个部件为什么存在”的零公式说明见 <a href="./model-intuition.html">模型骨架的直觉</a>。</p>
+    <div class="chips">
+      <span class="chip accent">64M · 8 层 · 768 维</span>
+      <span class="chip">63,912,192 参数</span>
+      <span class="chip gold">embed_tokens 与 lm_head 绑定</span>
+      <span class="chip">基线提交 6c774d8</span>
+    </div>
+  </header>
+
+  <h2><span class="h-num">01</span>形状流：一次 forward 的六站</h2>
+  <p>以 1 条对话、27 个 token（<code>open_thinking=False</code>）为例，记 <code>B=batch</code>、<code>T=token 数</code>、<code>H=hidden_size</code>、<code>V=vocab_size</code>。</p>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>站</th><th>模块</th><th>形状</th><th>含义 / 备注</th></tr></thead>
+      <tbody>
+        <tr><td>1</td><td><code>input_ids</code></td><td class="num">(B, T) = (1, 27)</td><td>词表编号，<code>torch.int64</code></td></tr>
+        <tr><td>2</td><td><code>model.embed_tokens</code></td><td class="num">(B, T, H) = (1, 27, 768)</td><td>每个编号查出一个 768 维向量</td></tr>
+        <tr><td>3</td><td><code>model.layers[0..7]</code> × 8</td><td class="num">(B, T, H) = (1, 27, 768)</td><td>形状不变，内容被更新；每个 Block 的内部见下</td></tr>
+        <tr><td>4</td><td><code>model.norm</code>（最终 RMSNorm）</td><td class="num">(B, T, H) = (1, 27, 768)</td><td>逐位置归一化，形状不变</td></tr>
+        <tr><td>5</td><td><code>lm_head</code>（Linear，无 bias）</td><td class="num">(B, T, V) = (1, 27, 6400)</td><td>768 → 6400，对词表每个 token 打分</td></tr>
+        <tr><td>6</td><td><code>logits</code></td><td class="num">(1, 27, 6400)</td><td>推理只取最后一个位置 <code>logits[0, -1]</code>（6400 维）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>一个 Block 内部只有两个子层、两次 <a href="./glossary.html#pre-norm">Pre-Norm</a> <a href="./glossary.html#residual">残差</a>：</p>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>MiniMindBlock.forward 逻辑</span><span>L03 只需要认结构</span></div>
+<pre><code>x = x + self_attn(input_layernorm(x))                      # 注意力子层（L04）
+x = x + mlp(post_attention_layernorm(x))                   # 前馈子层（L05）
+# 每个子层的输入输出都必须是 (B, T, 768)，才能做残差相加</code></pre>
+  </div>
+
+  <h2><span class="h-num">02</span>配置卡：MiniMind-3（Dense）</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>字段</th><th>值</th><th>字段</th><th>值</th></tr></thead>
+      <tbody>
+        <tr><td><code>vocab_size</code></td><td class="num">6400</td><td><code>hidden_size</code></td><td class="num">768</td></tr>
+        <tr><td><code>num_hidden_layers</code></td><td class="num">8</td><td><code>num_attention_heads</code> (Q)</td><td class="num">8</td></tr>
+        <tr><td><code>num_key_value_heads</code> (KV)</td><td class="num">4</td><td><code>head_dim</code></td><td class="num">96（= 768 / 8）</td></tr>
+        <tr><td><code>intermediate_size</code></td><td class="num">2432</td><td><code>max_position_embeddings</code></td><td class="num">32768</td></tr>
+        <tr><td><code>rope_theta</code></td><td class="num">1,000,000</td><td><code>rms_norm_eps</code></td><td class="num">1e-6</td></tr>
+        <tr><td><code>tie_word_embeddings</code></td><td class="num">true</td><td><code>use_moe</code></td><td class="num">false（Dense）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <p>两个默认值的来源：<code>head_dim = hidden_size // num_attention_heads = 96</code>；<code>intermediate_size = ceil(hidden_size × π / 64) × 64 = ceil(37.70) × 64 = 38 × 64 = 2432</code>（<code>MiniMindConfig.__init__</code>，约 24、26 行）。<code>minimind-3/config.json</code> 的类名是兼容用 <code>Qwen3ForCausalLM</code>，参数结构与仓库原生 <code>MiniMindForCausalLM</code> 一一对应。</p>
+
+  <h2><span class="h-num">03</span>参数账本：逐组件公式</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>组件</th><th>形状</th><th>参数公式</th><th>数量</th></tr></thead>
+      <tbody>
+        <tr><td><code>embed_tokens</code>（绑定 <code>lm_head</code>）</td><td class="num">[6400, 768]</td><td class="num">V × H</td><td class="num">4,915,200</td></tr>
+        <tr><td><code>self_attn.q_proj</code></td><td class="num">[768, 768]</td><td class="num">H × (Q_heads × D)</td><td class="num">589,824</td></tr>
+        <tr><td><code>self_attn.k_proj</code></td><td class="num">[384, 768]</td><td class="num">H × (KV_heads × D)</td><td class="num">294,912</td></tr>
+        <tr><td><code>self_attn.v_proj</code></td><td class="num">[384, 768]</td><td class="num">H × (KV_heads × D)</td><td class="num">294,912</td></tr>
+        <tr><td><code>self_attn.o_proj</code></td><td class="num">[768, 768]</td><td class="num">(Q_heads × D) × H</td><td class="num">589,824</td></tr>
+        <tr><td><code>self_attn.q_norm</code> + <code>k_norm</code></td><td class="num">[96] × 2</td><td class="num">2 × D</td><td class="num">192</td></tr>
+        <tr><td><code>mlp.gate_proj</code></td><td class="num">[2432, 768]</td><td class="num">H × I</td><td class="num">1,867,776</td></tr>
+        <tr><td><code>mlp.up_proj</code></td><td class="num">[2432, 768]</td><td class="num">H × I</td><td class="num">1,867,776</td></tr>
+        <tr><td><code>mlp.down_proj</code></td><td class="num">[768, 2432]</td><td class="num">I × H</td><td class="num">1,867,776</td></tr>
+        <tr><td><code>input_layernorm</code> + <code>post_attention_layernorm</code></td><td class="num">[768] × 2</td><td class="num">2 × H</td><td class="num">1,536</td></tr>
+        <tr><td><strong>单 Block</strong></td><td class="num">—</td><td class="num">4H(Q+K+V+O 结构) + 2D + 3HI + 2H</td><td class="num"><strong>7,374,528</strong></td></tr>
+        <tr><td><strong>8 个 Block</strong></td><td class="num">—</td><td class="num">L × 单 Block</td><td class="num"><strong>58,996,224</strong></td></tr>
+        <tr><td>最终 <code>model.norm</code></td><td class="num">[768]</td><td class="num">H</td><td class="num">768</td></tr>
+        <tr><td><code>lm_head</code></td><td class="num">[6400, 768]</td><td class="num">绑定不重复计</td><td class="num">0</td></tr>
+        <tr><td><strong>总计</strong></td><td class="num">—</td><td class="num">V·H + L·block + H</td><td class="num"><strong>63,912,192</strong>（63.91M）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li>占比：8 个 Block 92.3%，embedding 7.7%，最终 norm 0.001%。单 Block 内 MLP 约 76%，注意力约 24%。</li>
+    <li>MiniMind 所有线性层都 <code>bias=False</code>；RMSNorm 只有 <code>weight</code> 没有 bias。</li>
+    <li>RoPE 的 <code>freqs_cos</code>/<code>freqs_sin</code> 是 <code>register_buffer(..., persistent=False)</code>，不算参数。</li>
+    <li>通用缩放直觉：线性层投影随 <code>hidden_size²</code> 增长，embedding 随 <code>vocab × hidden</code> 线性增长。</li>
+  </ul>
+
+  <h2><span class="h-num">04</span>权重绑定：一份权重两个名字</h2>
+  <div class="code">
+    <div class="code-head"><span><span class="dots"><i></i><i></i><i></i></span>minimind/model/model_minimind.py</span><span>约 241、247 行</span></div>
+<pre><code>_tied_weights_keys = {"lm_head.weight": "model.embed_tokens.weight"}
+...
+if self.config.tie_word_embeddings: self.model.embed_tokens.weight = self.lm_head.weight</code></pre>
+  </div>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>检查项</th><th>结果</th><th>说明</th></tr></thead>
+      <tbody>
+        <tr><td><code>lm_head.weight is embed_tokens.weight</code></td><td><code>True</code></td><td>同一个 Parameter 对象</td></tr>
+        <tr><td><code>sum(p.numel() for p in model.parameters())</code></td><td class="num">63,912,192</td><td>PyTorch 默认对共享参数去重</td></tr>
+        <tr><td><code>sum(t.numel() for t in model.state_dict().values())</code></td><td class="num">68,827,392</td><td>91 个键里两个名字指向同一块存储，会重复算 4,915,200</td></tr>
+        <tr><td>不绑定时的“假想”参数量</td><td class="num">68,827,392</td><td>63,912,192 + 4,915,200</td></tr>
+        <tr><td><code>model.safetensors</code> 大小校验</td><td class="num">127,834,168 B ≈ 2.00 B/param</td><td>磁盘权重是 2 字节/数（fp16/bf16），与 63.91M 吻合，而非 68.83M</td></tr>
+      </tbody>
+    </table>
+  </div>
+
+  <h2><span class="h-num">05</span>显存估算与常见坑</h2>
+  <div class="table-wrap">
+    <table>
+      <thead><tr><th>项目</th><th>公式</th><th>MiniMind-3</th></tr></thead>
+      <tbody>
+        <tr><td>权重 fp32</td><td class="num">P × 4 字节</td><td class="num">≈ 243.8 MiB</td></tr>
+        <tr><td>权重 fp16/bf16</td><td class="num">P × 2 字节</td><td class="num">≈ 121.9 MiB（磁盘文件约 127.8 MB）</td></tr>
+        <tr><td>KV cache（模型部分，每 token）</td><td class="num">2 × L × KV_heads × D × bytes</td><td class="num">2×8×4×96 = 6,144 个数/token（fp16 约 12 KB/token，不含 batch）</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <ul>
+    <li><strong>别用 <code>state_dict()</code> 数参数</strong>：它会因为权重绑定重复计算 <code>lm_head</code>，也包含非持久化之外的 buffer（若有）。</li>
+    <li><strong>别把 <code>max_position_embeddings=32768</code> 当能力</strong>：它只是 RoPE 表容量；训练长度见第 2 课的「两个 768」。</li>
+    <li><strong>参数量 ≠ 运行时显存</strong>：激活、KV cache、梯度、优化器状态都不在 63.91M 里。</li>
+    <li><strong>Qwen3 类名 ≠ 另一个模型</strong>：<code>minimind-3</code> 的 Transformers 格式用 <code>Qwen3ForCausalLM</code> 兼容类，参数结构和仓库原生 <code>MiniMindForCausalLM</code> 一致。</li>
+  </ul>
+
+  <div class="note source">
+    <span class="label">源码地图（提交 6c774d8）</span>
+    <p><a href="../minimind/model/model_minimind.py">minimind/model/model_minimind.py</a>：<code>MiniMindConfig</code> 10–45 行 · <code>RMSNorm</code> 50–60 行 · <code>Attention</code> 91–134 行 · <code>FeedForward</code> 136–146 行 · <code>MiniMindBlock</code> 183–199 行 · <code>MiniMindModel</code> 201–237 行 · <code>MiniMindForCausalLM</code> 239–293 行（权重绑定在 241、247 行）。实验脚本：<a href="../labs/lesson03_model_anatomy.py">labs/lesson03_model_anatomy.py</a>。</p>
+  </div>
+
+  <footer class="page-footer">
+    <span>MiniMind 学习工作区 · 参考速查（对应 L03）</span>
+    <span><a href="../lessons/0003-model-skeleton-and-parameter-ledger.html">第 3 课</a> · <a href="./model-intuition.html">骨架直觉</a> · <a href="./course-map.html">课程地图</a> · <a href="./glossary.html">术语表</a></span>
+  </footer>
+</div>
+</body>
+</html>
